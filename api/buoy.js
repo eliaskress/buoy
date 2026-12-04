@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { cloudPlan } from "../src/cloud-pricing.mjs";
 import { hostedDatabase } from "../hosted/db.mjs";
 import { enroll, ingest, markOverdue, rotate } from "../hosted/monitor.mjs";
 import { billing } from "../src/billing.mjs";
@@ -26,8 +27,27 @@ async function handle(req, db, env, send) {
     },
     send,
   );
-  const active = async (workspace) =>
-    payments && (await payments.status(db, workspace)).active;
+  const trialsEnabled = env.BUOY_TRIALS_ENABLED === "1";
+  async function access(workspace) {
+    const paid = payments && (await payments.status(db, workspace)).active;
+    if (paid) {
+      if (trialsEnabled) await db.query(
+        "UPDATE monitoring_trials SET expires_at=now() WHERE workspace=$1 AND expires_at>now()",
+        [workspace],
+      );
+      return { active: true, plan: "paid" };
+    }
+    if (!trialsEnabled) return { active: false, plan: "inactive" };
+    const trial = (await db.query(
+      "SELECT expires_at, expires_at > now() AS active FROM monitoring_trials WHERE workspace=$1",
+      [workspace],
+    )).rows[0];
+    if (trial) return { active: trial.active, plan: trial.active ? "trial" : "expired", expiresAt: trial.expires_at };
+    // Customers that have entered billing cannot restart access through a trial.
+    const customer = (await db.query("SELECT customer FROM customers WHERE workspace=$1", [workspace])).rows[0];
+    return { active: false, plan: customer ? "inactive" : "eligible" };
+  }
+  const active = async (workspace) => (await access(workspace)).active;
   if (path === "/v1/billing/webhook" && req.method === "POST" && payments)
     return reply(
       await payments.webhook(
@@ -108,7 +128,8 @@ async function handle(req, db, env, send) {
   if (user?.scope !== "admin")
     return reply({ error: "Workspace administrator key required." }, 403);
   if (path === "/v1/monitor" && req.method === "POST") {
-    if (!(await active(user.workspace)))
+    const entitlement = await access(user.workspace);
+    if (!entitlement.active)
       return reply({ error: "Active subscription required." }, 402);
     const { repository, recipient } = await req.json();
     return reply(
@@ -117,7 +138,7 @@ async function handle(req, db, env, send) {
         user.workspace,
         repository,
         recipient,
-        Number(env.BUOY_REPOSITORY_LIMIT),
+        entitlement.plan === "trial" ? cloudPlan.includedRepositories : Number(env.BUOY_REPOSITORY_LIMIT),
       ),
       201,
     );
@@ -150,16 +171,26 @@ async function handle(req, db, env, send) {
     });
     return reply({ disconnected: true });
   }
+  if (path === "/v1/billing/status" && req.method === "GET")
+    return reply({ ...(await access(user.workspace)), checkoutAvailable: Boolean(payments) });
+  if (path === "/v1/billing/trial" && req.method === "POST") {
+    if (!trialsEnabled) return reply({ error: "Trial enrollment unavailable." }, 503);
+    const current = await access(user.workspace);
+    if (current.plan === "eligible") {
+      await db.query("INSERT INTO monitoring_trials(workspace) VALUES($1) ON CONFLICT DO NOTHING", [user.workspace]);
+    } else if (current.plan !== "trial") {
+      return reply({ error: "This workspace is ineligible for a new trial." }, 409);
+    }
+    return reply(await access(user.workspace));
+  }
   if (path.startsWith("/v1/billing/") && !payments)
     return reply({ error: "Billing unconfigured." }, 503);
-  if (path === "/v1/billing/status" && req.method === "GET")
-    return reply(await payments.status(db, user.workspace));
   if (
     ["/v1/billing/checkout", "/v1/billing/portal"].includes(path) &&
     req.method === "POST"
   ) {
     const portal = path.endsWith("portal");
-    if (!portal && (await active(user.workspace)))
+    if (!portal && (await payments.status(db, user.workspace)).active)
       return reply({ error: "Subscription already active." }, 409);
     return reply({ url: await payments.session(db, user.workspace, portal) });
   }

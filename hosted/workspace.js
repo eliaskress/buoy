@@ -13,7 +13,10 @@ async function api(path, method = "GET", data) {
     },
     body: data ? JSON.stringify(data) : undefined,
   });
-  if (!response.ok) throw Error("Request failed (" + response.status + ").");
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}));
+    throw Error(failure.error || "Request failed (" + response.status + ").");
+  }
   return response.json();
 }
 function run(fn) {
@@ -32,9 +35,18 @@ async function refresh() {
     api("billing/status"),
     api("monitor"),
   ]);
-  el("subscription").textContent = billing.active
-    ? "Monitoring subscription active."
-    : "Activate a subscription to connect a repository.";
+  const messages = {
+    paid: "Monitoring subscription active.",
+    eligible: "Start a 14-day trial for up to ten repositories. Your trial ends automatically.",
+    expired: "Your trial has ended. Hosted monitoring is suspended.",
+    inactive: "Contact Blue Jetty for monitoring access.",
+  };
+  el("subscription").textContent = billing.plan === "trial"
+    ? "Monitoring trial active through " + new Date(billing.expiresAt).toLocaleDateString() + "."
+    : messages[billing.plan] || messages.inactive;
+  el("trial").hidden = billing.plan !== "eligible";
+  el("checkout").hidden = !billing.checkoutAvailable || billing.plan === "paid";
+  el("portal").hidden = !billing.checkoutAvailable || billing.plan !== "paid";
   el("workspace").hidden = false;
   el("list").replaceChildren();
   for (const row of rows) {
@@ -82,6 +94,10 @@ el("admin").oninput = () => {
   el("token").textContent = "";
 };
 el("refresh").onclick = run(refresh);
+el("trial").onclick = run(async () => {
+  await api("billing/trial", "POST");
+  await refresh();
+});
 for (const id of ["checkout", "portal"])
   el(id).onclick = run(async () => {
     const { url } = await api("billing/" + id, "POST");

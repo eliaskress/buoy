@@ -165,3 +165,32 @@ test("live billing verifies event mode and idempotency before recording payment 
     1,
   );
 });
+
+test("no-card pilot trial starts once, expires and isolates workspace access", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  await migrate(db);
+  const org = await createWorkspace(db, "trial");
+  const env = { BUOY_PUBLIC_ORIGIN: "https://example.org", BUOY_TRIALS_ENABLED: "1" };
+  const call = (key, path, method = "GET", body) => dispatch(
+    new Request(env.BUOY_PUBLIC_ORIGIN + path, {
+      method, headers: { authorization: "Bearer " + key }, body: body && JSON.stringify(body),
+    }), db, env, () => { throw Error("A no-card trial must not contact Stripe"); },
+  );
+  const start = () => call(org.keys.admin, "/v1/billing/trial", "POST");
+  assert.equal((await call(org.keys.read, "/v1/billing/trial", "POST")).status, 403);
+  assert.equal((await (await call(org.keys.admin, "/v1/billing/status")).json()).plan, "eligible");
+  const first = await (await start()).json();
+  assert.equal(first.plan, "trial");
+  assert.equal((await (await start()).json()).expiresAt, first.expiresAt);
+  const enrollRepo = (n) => call(org.keys.admin, "/v1/monitor", "POST", {
+    repository: "example/repo-" + n, recipient: "trial@example.org",
+  });
+  for (let n = 1; n <= 10; n++) assert.equal((await enrollRepo(n)).status, 201);
+  assert.equal((await enrollRepo(11)).status, 409);
+  await db.query("UPDATE monitoring_trials SET expires_at=now()-interval '1 minute' WHERE workspace=$1", [org.id]);
+  assert.equal((await (await call(org.keys.admin, "/v1/billing/status")).json()).plan, "expired");
+  assert.equal((await start()).status, 409);
+  assert.equal((await enrollRepo(11)).status, 402);
+  assert.equal((await db.query("SELECT customer FROM customers")).rows.length, 0);
+});

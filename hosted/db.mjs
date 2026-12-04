@@ -28,6 +28,10 @@ export function hostedDatabase() {
 export async function migrate(db) {
   await initialize(db);
   await db.exec(`
+    CREATE TABLE IF NOT EXISTS monitoring_trials (
+      workspace uuid PRIMARY KEY REFERENCES workspaces,
+      expires_at timestamptz NOT NULL DEFAULT (now() + interval '14 days')
+    );
     CREATE TABLE IF NOT EXISTS monitors (
       id uuid PRIMARY KEY, workspace uuid NOT NULL REFERENCES workspaces,
       repo text NOT NULL, recipient text NOT NULL, digest text UNIQUE NOT NULL,
