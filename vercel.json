@@ -3,6 +3,17 @@
   "installCommand": "npm ci --include=dev --ignore-scripts",
   "buildCommand": "node scripts/launch-page.mjs dist && node scripts/hosted-page.mjs && npm pack --ignore-scripts --pack-destination dist",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/v1/:path*", "destination": "/api/buoy" }],
-  "crons": [{ "path": "/v1/monitor/deliver", "schedule": "*/15 * * * *" }]
+  "rewrites": [
+    {
+      "source": "/v1/:path*",
+      "destination": "/api/buoy"
+    }
+  ],
+  "schedules": {
+    "monitor-delivery": {
+      "path": "/v1/monitor/deliver",
+      "schedule": "*/5 * * * *",
+      "requestMethod": "GET"
+    }
+  }
 }
