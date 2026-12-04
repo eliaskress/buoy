@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Buoy sandbox acceptance</title><h1>Buoy sandbox acceptance</h1><p>Submit two synthetic scans for buoy-fixtures/acceptance. After the operator advances its due time, run the sandbox delivery worker.</p><label>Repository key <input type="password" id="repo" autocomplete="off"></label><button id="scans">Submit scans</button><p><label>Worker key <input type="password" id="worker" autocomplete="off"></label><button id="deliver">Run delivery</button></p><output id="result"></output><script type="module">
+const result = document.querySelector('output');
+async function request(path, key, data) {
+  if (location.origin !== 'https://bluejetty-buoy-sandbox.vercel.app') throw Error('Use the sandbox hostname.');
+  const response = await fetch(path, {method:data?'POST':'GET',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:data?JSON.stringify(data):undefined});
+  if (!response.ok) throw Error('HTTP '+response.status+' '+(await response.text()));
+  return response.json();
+}
+const finding = {id:'a'.repeat(64),file:'src/synthetic.js',line:1,library:'node:crypto',method:'randomBytes',purpose:'randomness',evidence:'source',algorithm:null};
+document.querySelector('#scans').onclick = async () => {try {
+ const key=document.querySelector('#repo').value; const receipts=[];
+ for(const run of [1,2]) receipts.push(await request('/v1/monitor/runs',key,{repository:'buoy-fixtures/acceptance',run,attempt:1,revision:String(run).repeat(40),version:'0.1.0',status:'success',inventory:{version:1,adapter:'buoy-static-v1',coverage:{analyzed:1,unsupported:0,excluded:0,skipped:[]},findings:run===1?[]:[finding]}}));
+ result.textContent=JSON.stringify(receipts);
+} catch(error){result.textContent=error.message;}};
+document.querySelector('#deliver').onclick = async()=>{try{result.textContent=JSON.stringify(await request('/v1/monitor/deliver',document.querySelector('#worker').value));}catch(error){result.textContent=error.message;}};
+</script></html>
