@@ -106,7 +106,9 @@ async function handle(req, db, env, send) {
             body: JSON.stringify({
               from: env.BUOY_MAIL_FROM,
               to: [row.recipient],
-              subject: "Buoy repository monitoring",
+              subject: row.event.startsWith("deployment/")
+                ? "Buoy: production commit shipped without a successful scan"
+                : "Buoy repository monitoring",
               text: row.body,
             }),
           });

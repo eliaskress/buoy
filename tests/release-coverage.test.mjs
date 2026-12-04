@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dispatch } from "../api/buoy.js";
 import { migrate } from "../hosted/db.mjs";
 import { database, createWorkspace } from "../src/store.mjs";
-import { enroll } from "../hosted/monitor.mjs";
+import { enroll, markOverdue } from "../hosted/monitor.mjs";
 
 test("deployment receipts, matching historical scans, grace, isolation and alert delivery", async t => {
   const db = await database();
@@ -46,4 +46,16 @@ test("deployment receipts, matching historical scans, grace, isolation and alert
   assert.equal((await (await scan(5,first)).json()).historical,true);
   assert.equal((await (await receipt(first)).json()).covered,true);
   assert.equal(Number((await db.query("SELECT run FROM monitors")).rows[0].run),6);
+  const third = "c".repeat(40);
+  await receipt(third);
+  await db.query("UPDATE monitor_coverage SET deployed=now()-interval '16 minutes' WHERE revision=$1", [third]);
+  await markOverdue(db);
+  assert.equal((await db.query("SELECT id FROM monitor_mail WHERE event=$1 AND sent IS NULL", ["deployment/" + third])).rows.length,1);
+  await scan(7,third);
+  await tick();
+  assert.equal(mail.filter(x=>x.text.includes("to production")).length,1);
+  const overview = await dispatch(new Request("https://example.org/v1/monitor", {
+    headers:{authorization:"Bearer " + org.keys.admin}
+  }),db,env,send);
+  assert.equal((await overview.json())[0].deployments_without_scan,0);
 });
