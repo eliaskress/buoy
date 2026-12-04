@@ -196,3 +196,26 @@ test("no-card pilot trial starts once, expires and isolates workspace access", a
   assert.equal((await enrollRepo(11)).status, 402);
   assert.equal((await db.query("SELECT customer FROM customers")).rows.length, 0);
 });
+
+test("production billing requires sign-in and isolates trials by account", async t => {
+  const db = await database();
+  t.after(() => db.close());
+  await migrate(db);
+  const pilot = await createWorkspace(db, "legacy workspace");
+  const env = { VERCEL_ENV:"production", BUOY_PUBLIC_ORIGIN:"https://example.org", BUOY_TRIALS_ENABLED:"1" };
+  const status = "/v1/billing/status", trial = "/v1/billing/trial";
+  const proof = "Buoy claim." + "a".repeat(43);
+  const call = (path,method,authorization,principal) => dispatch(new Request(env.BUOY_PUBLIC_ORIGIN+path,{method,headers:{authorization}}),db,env,async url=>{
+    assert.equal(url,"https://bluejetty.ai/buoy/v1/identity/verify");
+    return Response.json(principal || {},{status:principal ? 200 : 401});
+  });
+  for (const path of [trial,"/v1/billing/checkout","/v1/billing/portal","/v1/monitor/approve"]) {
+    assert.equal((await call(path,"POST","Bearer "+pilot.keys.admin)).status,401);
+  }
+  assert.equal((await call(status,"GET",proof)).status,401);
+  assert.equal((await call(status,"GET",proof,{sub:"alice",method:"POST",path:status})).status,403);
+  assert.equal((await call(trial,"POST",proof,{sub:"alice",method:"POST",path:trial})).status,200);
+  for (const [sub,plan] of [["alice","trial"],["bob","eligible"]]) {
+    assert.equal((await (await call(status,"GET",proof,{sub,method:"GET",path:status})).json()).plan,plan);
+  }
+});
