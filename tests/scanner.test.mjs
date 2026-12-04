@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { analyze } from "../src/analyze.mjs";
@@ -275,4 +275,25 @@ test("historical records are grouped once, including overlapping paths", async (
     })),
   );
   assert.deepEqual(Object.values(counts), [1, 2, 1, 1, 1, 1]);
+});
+
+test("explained coverage groups omissions without enumerating ignored directories", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "buoy-coverage-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "vendor"));
+  writeFileSync(join(dir, "vendor", "inside.rb"), "");
+  writeFileSync(join(dir, ".buoyignore"), "ignored.js");
+  for (const name of ["ignored.js", "site.min.js", "one.RB", "two.rb", "README"])
+    writeFileSync(join(dir, name), "");
+  const { coverage } = scan(dir, { explainCoverage: true });
+  assert.equal(coverage.excluded, 4);
+  assert.equal(coverage.unsupported, 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(coverage.breakdown)), {
+    unsupported: { "no adapter": { ".rb": 2, "(no extension)": 1 } },
+    excluded: {
+      "hidden path": { "(no extension)": 1 }, ".buoyignore": { ".js": 1 },
+      "generated filename": { ".js": 1 }, "built-in exclusion": { directory: 1 },
+    },
+  });
+  assert.equal(scan(dir).coverage.breakdown, undefined);
 });

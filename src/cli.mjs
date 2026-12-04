@@ -19,6 +19,7 @@ try {
       policy: { type: "string" },
       "fail-on": { type: "string" },
       "upload-findings": { type: "boolean" },
+      "explain-coverage": { type: "boolean" },
       once: { type: "boolean" },
       format: { type: "string", default: "text" },
       "fail-on-additions": { type: "boolean" },
@@ -61,7 +62,7 @@ try {
     );
   else if (!command || command === "help")
     console.log(
-      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--format text|json|sarif|html|cbom|policy]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy advisories inventory.json\nbuoy rescore inventory.json\nbuoy version",
+      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--explain-coverage] [--format text|json|sarif|html|cbom|policy]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy advisories inventory.json\nbuoy rescore inventory.json\nbuoy version",
     );
   else if (command === "sync" && args.length === 3) {
     const { sync } = await import("./sync.mjs");
@@ -74,7 +75,7 @@ try {
     args.length <= 1 &&
     ["json", "sarif", "text", "html", "cbom", "policy"].includes(values.format)
   ) {
-    const report = scan(args[0] ?? ".");
+    const report = scan(args[0] ?? ".", { explainCoverage: values["explain-coverage"] });
     const selected = values.policy
       ? policies.filter((p) => p.id === values.policy)
       : policies;
