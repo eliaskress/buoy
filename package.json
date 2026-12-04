@@ -27,14 +27,16 @@
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "ignore": "7.0.8",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "postgres": "3.4.9"
   },
   "bundleDependencies": [
     "@electric-sql/pglite",
     "ajv",
     "ajv-formats",
     "ignore",
-    "typescript"
+    "typescript",
+    "postgres"
   ],
   "repository": {
     "type": "git",

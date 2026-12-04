@@ -1,9 +1,13 @@
-import { PGlite } from "@electric-sql/pglite";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 export async function database(directory) {
+  const { PGlite } = await import("@electric-sql/pglite");
   const db = new PGlite(directory);
+  await initialize(db);
+  return db;
+}
+export async function initialize(db) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS workspaces (id uuid PRIMARY KEY, name text NOT NULL);
     CREATE TABLE IF NOT EXISTS credentials (digest text PRIMARY KEY, workspace uuid REFERENCES workspaces, scope text NOT NULL);
@@ -16,7 +20,6 @@ export async function database(directory) {
     CREATE TABLE IF NOT EXISTS assessments (id uuid PRIMARY KEY, workspace uuid REFERENCES workspaces, observation jsonb NOT NULL);
     CREATE INDEX IF NOT EXISTS reports_history ON reports(workspace, repository, recorded_at DESC);
   `);
-  return db;
 }
 export async function createWorkspace(db, name) {
   const id = randomUUID();
@@ -124,7 +127,7 @@ export async function record(db, workspace, repository, revision, raw) {
     checksum = digest(body);
   const result = await db.query(
     `INSERT INTO reports(id,workspace,repository,revision,checksum,inventory)
-    VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(workspace,repository,revision)
+    VALUES($1,$2,$3,$4,$5,$6::text::jsonb) ON CONFLICT(workspace,repository,revision)
     DO UPDATE SET checksum=reports.checksum WHERE reports.checksum=excluded.checksum RETURNING id`,
     [randomUUID(), workspace, repository, revision, checksum, body],
   );

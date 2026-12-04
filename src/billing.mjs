@@ -3,8 +3,10 @@ import { RequestError } from "./store.mjs";
 
 // Sandbox-only configuration is independent of Blue Jetty app licenses.
 export function billing(config, transport = fetch) {
+  const live = config.mode === "live";
   if (
-    !config.key?.startsWith("sk_test_") ||
+    (live && !config.returnUrl?.startsWith("https://")) ||
+    !config.key?.startsWith(live ? "sk_live_" : "sk_test_") ||
     !config.secret?.startsWith("whsec_") ||
     !config.price?.startsWith("price_")
   )
@@ -21,7 +23,7 @@ export function billing(config, transport = fetch) {
       body: params ? new URLSearchParams(params) : undefined,
     });
     if (!response.ok)
-      throw new RequestError(502, "Stripe sandbox request failed.");
+      throw new RequestError(502, "Stripe request failed.");
     return response.json();
   }
   async function customer(db, workspace) {
@@ -114,8 +116,8 @@ export function billing(config, transport = fetch) {
       } catch {
         throw new RequestError(400, "Invalid webhook payload.");
       }
-      if (event.livemode !== false || typeof event.id !== "string")
-        throw new RequestError(400, "Test event required.");
+      if (event.livemode !== live || typeof event.id !== "string")
+        throw new RequestError(400, "Stripe event mode mismatch.");
       // Only retain event metadata. Subscription access is evaluated from current Stripe state.
       await db.query(
         "INSERT INTO billing_events VALUES($1,$2,now()) ON CONFLICT DO NOTHING",

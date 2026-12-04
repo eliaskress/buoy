@@ -1,0 +1,5 @@
+.git
+.buoy
+.env*
+node_modules
+tests

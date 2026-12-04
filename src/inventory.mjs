@@ -84,7 +84,9 @@ export function scan(root) {
         continue;
       }
       const source = readFileSync(path, "utf8");
-      if (source.includes("\0")) {
+      const script = /\.[cm]?[jt]sx?$/i.test(name);
+      // JS strings may contain literal NULs. Let the syntax parser validate UTF-8 scripts.
+      if (source.includes("\0") && (!script || source.includes("\uFFFD"))) {
         coverage.skipped.push({ file, reason: "binary source" });
         continue;
       }

@@ -9,7 +9,8 @@ test "$(git rev-parse --show-toplevel)" = "$(pwd -P)"
 test "$(git branch --show-current)" = main
 test -z "$(git status --porcelain)"
 test "$(gh api user --jq .login)" = eliaskress
-npm whoami --registry="$registry"
+mode=${1:-all}
+case "$mode" in all) npm whoami --registry="$registry" ;; --repo-only) ;; *) echo "Usage: release.sh [--repo-only]" >&2; exit 2 ;; esac
 npm ci --ignore-scripts
 npm test
 tmp=$(mktemp -d)
@@ -43,6 +44,17 @@ wait_for_run() {
   return 1
 }
 wait_for_run verify.yml push ""
+GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --quiet "$remote" "$tmp/public-clone"
+test "$(git -C "$tmp/public-clone" rev-parse HEAD)" = "$sha"
+(
+  cd "$tmp/public-clone"
+  npm ci --ignore-scripts
+  mkdir "$tmp/public-fixture"
+  echo 'import {createHash} from "node:crypto"; createHash("sha256");' > "$tmp/public-fixture/sample.js"
+  node src/cli.mjs scan "$tmp/public-fixture" --format cbom --output "$tmp/public-cbom.json"
+  node -e 'const b=require(process.argv[1]);if(b.specVersion!=="1.6" || !b.components?.length)process.exit(1)' "$tmp/public-cbom.json"
+)
+if [[ "$mode" = "--repo-only" ]]; then exit 0; fi
 code=$(curl -sS -o "$tmp/metadata" -w '%{http_code}' "$registry/bjbuoy/$version")
 case "$code" in
   404) npm publish "$archive" --registry="$registry" --access public --tag latest ;;

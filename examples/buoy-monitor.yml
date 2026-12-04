@@ -1,0 +1,41 @@
+name: Buoy monitoring
+on:
+  push:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scan and report
+        env:
+          BUOY_ORIGIN: ${{ vars.BUOY_ORIGIN }}
+          BUOY_REPO_KEY: ${{ secrets.BUOY_REPO_KEY }}
+        run: |
+          set -euo pipefail
+          inventory="$RUNNER_TEMP/buoy-inventory.json"
+          checkout="$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP"
+          status=success
+          npx --yes bjbuoy@0.1.0 scan "$checkout" --format json --output "$inventory" || status=failed
+          if [[ "$status" == success ]] && ! jq -e '.coverage.skipped == []' "$inventory" >/dev/null; then status=failed; fi
+          jq -n --arg repository "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" --arg status "$status" \
+            --argjson run "$GITHUB_RUN_NUMBER" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
+            '{repository:$repository,revision:$revision,status:$status,run:$run,attempt:$attempt,version:"0.1.0"}' > buoy-run.json
+          if [[ "$status" == success ]]; then
+            jq --slurpfile report "$inventory" '.inventory=$report[0]' buoy-run.json > buoy-complete.json
+            mv buoy-complete.json buoy-run.json
+          fi
+          curl --proto '=https' --fail-with-body --retry 3 -H "Authorization: Bearer $BUOY_REPO_KEY" \
+            -H 'Content-Type: application/json' --data-binary @buoy-run.json "$BUOY_ORIGIN/v1/monitor/runs"
+          test "$status" = success

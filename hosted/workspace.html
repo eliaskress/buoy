@@ -1,0 +1,49 @@
+<main>
+  <h1>Repository monitoring</h1>
+  <p>
+    Open your Buoy workspace with the administrator key supplied during
+    onboarding.
+  </p>
+  <label
+    >Workspace administrator key
+    <input id="admin" type="password" autocomplete="off"
+  /></label>
+  <button id="refresh">Open workspace</button>
+  <section hidden id="workspace">
+    <h2>Subscription</h2>
+    <p id="subscription"></p>
+    <button id="checkout">Review subscription in Stripe</button>
+    <button id="portal">Manage billing</button>
+    <h2>Monitored repositories</h2>
+    <ul id="list"></ul>
+    <h2>Connect a repository</h2>
+    <p>
+      The workflow sends repository and commit identifiers, coverage counts,
+      file paths, line numbers and detected operations. Buoy emails changes and
+      missed scans to your chosen recipient.
+    </p>
+    <form id="enroll">
+      <label
+        >GitHub repository <input required id="repo" placeholder="owner/repo"
+      /></label>
+      <label>Alert recipient <input required id="email" type="email" /></label
+      ><button>Generate repository key</button>
+    </form>
+    <div hidden id="setup">
+      <p>
+        Save this key as the repository secret <code>BUOY_REPO_KEY</code>. Set
+        the Actions variable <code>BUOY_ORIGIN</code> to
+        <code id="origin"></code>.
+      </p>
+      <output id="token"></output>
+      <p>
+        Add
+        <a href="buoy-monitor.yml" download>the monitoring workflow</a> under
+        <code>.github/workflows/buoy-monitor.yml</code>. Run it on the default
+        branch to record your baseline.
+      </p>
+    </div>
+  </section>
+  <p role="status" id="status"></p>
+</main>
+<script src="workspace.js"></script>
