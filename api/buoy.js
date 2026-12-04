@@ -31,8 +31,8 @@ async function handle(req, db, env, send) {
   );
   const trialsEnabled = env.BUOY_TRIALS_ENABLED === "1";
   async function access(workspace) {
-    const paid = payments && (await payments.status(db, workspace)).active;
-    if (paid) {
+    const subscription = payments && await payments.status(db, workspace);
+    if (subscription?.active) {
       if (trialsEnabled) await db.query(
         "UPDATE monitoring_trials SET expires_at=now() WHERE workspace=$1 AND expires_at>now()",
         [workspace],
@@ -45,9 +45,8 @@ async function handle(req, db, env, send) {
       [workspace],
     )).rows[0];
     if (trial) return { active: trial.active, plan: trial.active ? "trial" : "expired", expiresAt: trial.expires_at };
-    // Customers that have entered billing cannot restart access through a trial.
-    const customer = (await db.query("SELECT customer FROM customers WHERE workspace=$1", [workspace])).rows[0];
-    return { active: false, plan: customer ? "inactive" : "eligible" };
+    // Opening checkout alone does not consume a trial.
+    return { active: false, plan: subscription?.previouslySubscribed ? "inactive" : "eligible" };
   }
   const active = async (workspace) => (await access(workspace)).active;
   if (path === "/v1/billing/webhook" && req.method === "POST" && payments)
