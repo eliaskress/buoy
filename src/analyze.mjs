@@ -98,6 +98,7 @@ export function analyze(file, source) {
         method: method === "*" ? "" : method,
       });
   }
+  const mutableImports = new Set();
   for (const statement of tree.statements) {
     if (
       ts.isImportDeclaration(statement) &&
@@ -120,11 +121,8 @@ export function analyze(file, source) {
         }
       }
     }
-    if (
-      !ts.isVariableStatement(statement) ||
-      !(statement.declarationList.flags & ts.NodeFlags.Const)
-    )
-      continue;
+    if (!ts.isVariableStatement(statement)) continue;
+    const mutable = !(statement.declarationList.flags & ts.NodeFlags.Const);
     for (const decl of statement.declarationList.declarations) {
       const call = decl.initializer;
       if (
@@ -137,8 +135,11 @@ export function analyze(file, source) {
         !cryptoModule(call.arguments[0])
       )
         continue;
-      if (ts.isIdentifier(decl.name))
+      if (ts.isIdentifier(decl.name)) {
         bind(decl.name, "*", call.arguments[0].text);
+        if (mutable) mutableImports.add(checker.getSymbolAtLocation(decl.name));
+      }
+      if (mutable) continue;
       if (ts.isObjectBindingPattern(decl.name)) {
         for (const element of decl.name.elements) {
           if (ts.isIdentifier(element.name) && !element.dotDotDotToken)
@@ -151,6 +152,22 @@ export function analyze(file, source) {
       }
     }
   }
+  // Accept a legacy namespace binding only when every use directly calls a member.
+  // Assignments, escapes, destructuring and redeclarations invalidate it everywhere.
+  function verifyMutable(node) {
+    if (ts.isIdentifier(node)) {
+      const symbol = checker.getSymbolAtLocation(node);
+      if (mutableImports.has(symbol) && symbol) {
+        const parent = node.parent;
+        const declaration = symbol.declarations?.length === 1 && symbol.declarations[0].name === node;
+        const memberCall = ts.isPropertyAccessExpression(parent) && parent.expression === node &&
+          ts.isCallExpression(parent.parent) && parent.parent.expression === parent;
+        if (!declaration && !memberCall) bindings.delete(symbol);
+      }
+    }
+    ts.forEachChild(node, verifyMutable);
+  }
+  if (mutableImports.size) verifyMutable(tree);
   function literal(node) {
     if (!node) return null;
     if (ts.isIdentifier(node)) {
