@@ -2,7 +2,7 @@ import ignore from "ignore";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { configuration } from "./configuration.mjs";
 import { dependencies, manifestNames } from "./manifests.mjs";
@@ -18,10 +18,20 @@ const excluded = new Set([
   "__pycache__",
   "target",
 ]);
-export function scan(root) {
+export function scan(root, { explainCoverage = false } = {}) {
   if (!lstatSync(root).isDirectory())
     throw new Error("Choose a repository directory.");
   const coverage = { analyzed: 0, unsupported: 0, excluded: 0, skipped: [] };
+  function countEntry(category, reason, entry) {
+    coverage[category]++;
+    if (!explainCoverage) return;
+    const type = entry.isDirectory() ? "directory" : entry.isSymbolicLink() ? "symlink" :
+      entry.isFile() ? extname(entry.name).toLowerCase() || "(no extension)" : "(special file)";
+    const reasons = coverage.breakdown[category];
+    const counts = reasons[reason] ??= Object.create(null);
+    counts[type] = (counts[type] ?? 0) + 1;
+  }
+  if (explainCoverage) coverage.breakdown = { unsupported: {}, excluded: {} };
   const findings = [];
   const occurrences = new Map();
   function walk(relative, inherited = []) {
@@ -33,26 +43,30 @@ export function scan(root) {
       if (stat.isFile() && stat.size <= 1024 * 1024)
         matchers.push({
           base: relative,
+          filename,
           matcher: ignore().add(readFileSync(config, "utf8")),
         });
     }
-    for (const name of readdirSync(join(root, relative)).sort()) {
+    const entries = readdirSync(join(root, relative), { withFileTypes: true });
+    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const entry of entries) {
+      const name = entry.name;
       const file = relative ? relative + "/" + name : name;
       if (name.startsWith(".") || excluded.has(name)) {
-        coverage.excluded++;
+        countEntry("excluded", name.startsWith(".") ? "hidden path" : "built-in exclusion", entry);
         continue;
       }
       const path = join(root, file);
       const stat = lstatSync(path);
-      let ignored = false;
-      for (const { base, matcher } of matchers) {
+      let ignored = null;
+      for (const { base, matcher, filename } of matchers) {
         const local = base ? file.slice(base.length + 1) : file;
         const rule = matcher.test(local + (stat.isDirectory() ? "/" : ""));
-        if (rule.ignored) ignored = true;
-        if (rule.unignored) ignored = false;
+        if (rule.ignored) ignored = filename;
+        if (rule.unignored) ignored = null;
       }
       if (ignored || /\.(?:min\.js|d\.ts|generated\.go)$/.test(name)) {
-        coverage.excluded++;
+        countEntry("excluded", ignored ?? "generated filename", entry);
         continue;
       }
       if (stat.isDirectory()) {
@@ -60,7 +74,7 @@ export function scan(root) {
         continue;
       }
       if (!stat.isFile()) {
-        coverage.excluded++;
+        countEntry("excluded", "non-regular entry", entry);
         continue;
       }
       const python = name.endsWith(".py");
@@ -76,7 +90,7 @@ export function scan(root) {
         !go &&
         !/\.[cm]?[jt]sx?$/i.test(name)
       ) {
-        coverage.unsupported++;
+        countEntry("unsupported", "no adapter", entry);
         continue;
       }
       if (stat.size > 1024 * 1024) {

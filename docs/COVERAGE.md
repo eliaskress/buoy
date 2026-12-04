@@ -47,3 +47,8 @@ The standard CI workflow sends a scoped bearer credential as a header. A success
 ```
 
 Workspace administrators can also POST `{"operation":"advisory-preference","id":"<monitor UUID>","advisoryAlerts":true}` to the same authenticated monitor management endpoint used for enrollment. Set the preference to false to stop future advisory emails and cancel unsent notices.
+
+Use `buoy scan . --explain-coverage --format json` to see why the CLI omitted entries.
+The local report groups unsupported files by extension and exclusions by rule source
+and entry type. Each excluded directory counts once. Its contents are never enumerated.
+Skipped supported files have individual reasons in `coverage.skipped`.
