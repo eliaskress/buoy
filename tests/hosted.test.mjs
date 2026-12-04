@@ -144,6 +144,8 @@ test("live billing verifies event mode and idempotency before recording payment 
   };
   assert.equal(billing({ ...cfg, returnUrl: "http://example.org/" }), null);
   assert.equal(billing({ ...cfg, key: "sk_test_fixture" }), null);
+  assert.equal(billing({ ...cfg, key: "rk_test_fixture" }), null);
+  assert.ok(billing({ ...cfg, key: "rk_live_fixture" }));
   const payments = billing(cfg);
   const event = (live) => {
     const now = Math.floor(Date.now() / 1000),
