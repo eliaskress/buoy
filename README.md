@@ -4,9 +4,21 @@
 
 Cryptographic discovery, intelligence and continuous monitoring for modern software.
 
+See where your code uses cryptography, trace each observation to its source, and compare it with the last complete scan.
+
 Buoy is a standalone Blue Jetty project. It inventories supported cryptographic calls and declared libraries, preserves source locations, and shows what changed between repository revisions.
 
-### Run locally
+### Scan a repository
+
+Release command for the public npm package:
+
+```sh
+npx bjbuoy@0.1.0 scan .
+```
+
+Use Node.js 22 or later. Python sources also require Python 3. For a cryptographic bill of materials, add `--format cbom`. Source files stay on your machine during a local scan.
+
+### Run from source
 
 Install Node.js 22 or later and Python 3, then run these commands from the Buoy checkout. Installation needs the package registry once. Local scans work offline.
 

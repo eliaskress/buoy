@@ -1,6 +1,6 @@
 {
-  "name": "buoy",
-  "version": "0.1.0-dev.0",
+  "name": "bjbuoy",
+  "version": "0.1.0",
   "description": "Local cryptographic dependency discovery by Blue Jetty",
   "type": "module",
   "license": "Apache-2.0",
@@ -35,5 +35,9 @@
     "ajv-formats",
     "ignore",
     "typescript"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eliaskress/buoy.git"
+  }
 }

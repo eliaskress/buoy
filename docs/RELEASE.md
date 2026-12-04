@@ -25,3 +25,9 @@ The regression suite verifies individual evidence and isolation behaviors. Its a
 ## Local acceptance evidence
 
 The 16-file hand-labeled regression corpus produced nine expected observations, zero additional observations and zero missed observations. The unit and integration suite also exercises the portable browser parser against the CLI, policy exports, tenant isolation, idempotent synchronization, incomplete scan preservation and workspace persistence across database restarts. A freshly packed tarball installed into an empty npm cache in offline mode and emitted a CycloneDX 1.6 BOM from a Python fixture. Network-bound release checks require a host that permits loopback listening and outbound HTTPS.
+
+## Publish version 0.1.0
+
+The public distribution name is `bjbuoy`. Run `bash scripts/release.sh` in a clean standalone Buoy checkout with Node.js 22+, npm publishing access and GitHub CLI access as eliaskress. The release publishes to eliaskress/buoy, waits for the verification workflow, publishes the tested archive to npm, verifies the public package integrity and npx command, then deploys the branded static site with GitHub Pages. A retry checks an existing version against the locally packed archive. The static site starts with an empty inventory and scans selected JavaScript and TypeScript files in the browser.
+
+After editing the dashboard template, shared groups or logo, regenerate the directly served page with `node --input-type=module -e 'import {dashboardTemplate} from "./src/dashboard-template.mjs"; import {writeFileSync} from "node:fs"; writeFileSync("web/index.html", dashboardTemplate())'`. The test suite checks this page against the packaged template.
