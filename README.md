@@ -18,6 +18,12 @@ npx bjbuoy@0.1.0 scan .
 
 Use Node.js 22 or later. Python sources also require Python 3. For a cryptographic bill of materials, add `--format cbom`. Source files stay on your machine during a local scan.
 
+### Hosted monitoring
+
+Buoy Open Source is free forever. Buoy Cloud launch pricing is $29 per workspace per month for ten enrolled repositories, plus $3 per month for each additional repository the workspace owner approves. Prices are in USD before tax. Hosted monitoring is in pilot. CI runs the scans and sends Buoy inventory metadata, including repository identifiers, paths, lines and detected operations. Source files stay in CI.
+
+[Estimate your monthly price](https://buoy-beryl.vercel.app/pricing.html) · [Contact Blue Jetty about a pilot](mailto:legal@bluejettyai.com?subject=Buoy%20Cloud%20pilot)
+
 ### Run from source
 
 Install Node.js 22 or later and Python 3, then run these commands from the Buoy checkout. Installation needs the package registry once. Local scans work offline.
