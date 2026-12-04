@@ -1,3 +1,4 @@
+import { dashboardTemplate } from "./dashboard-template.mjs";
 import { browserBundle } from "./browser-build.mjs";
 import { assessHost } from "./tls.mjs";
 import { cbom, policies } from "./exports.mjs";
@@ -35,10 +36,7 @@ export function api(
         });
       if (path === "/" && request.method === "GET")
         return new Response(
-          readFileSync(
-            new URL("../web/index.html", import.meta.url),
-            "utf8",
-          ).replace(
+          dashboardTemplate().replace(
             "<!-- browser-scanner -->",
             '<script src="buoy-browser.js"></script>',
           ),

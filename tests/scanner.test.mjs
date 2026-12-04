@@ -239,3 +239,40 @@ test("CLI output, configured policy failure and rescoring", async (t) => {
   assert.equal(rescored.status, 0);
   assert.equal(JSON.parse(rescored.stdout)[0].algorithm, "TLSv1");
 });
+
+test("API-key operations retain bound call sites without guessing an algorithm", () => {
+  const code = `import {createHmac,randomBytes,timingSafeEqual as equal} from "node:crypto";
+ const id=randomBytes(9); const secret=randomBytes(32);
+ createHmac("sha256",secret); equal(left,right);
+ function shadow(randomBytes){randomBytes(1)} other.timingSafeEqual(a,b);`;
+  const rows = analyze("src/lib/auth/api-keys.ts", code);
+  assert.deepEqual(
+    rows.map((f) => f.method),
+    ["randomBytes", "randomBytes", "createHmac", "timingSafeEqual"],
+  );
+  assert.ok(
+    rows
+      .filter((f) => f.method !== "createHmac")
+      .every((f) => f.algorithm === null && f.evidence === "explicit API call"),
+  );
+});
+test("historical records are grouped once, including overlapping paths", async () => {
+  const { default: groups } = await import("../web/groups.cjs");
+  const files = [
+    "src/auth.ts",
+    "scripts/verify.ts",
+    "src/auth.test.ts",
+    "output/test/x.ts",
+    "pnpm-lock.yaml",
+    "config/server.conf",
+    "unknown.js",
+  ];
+  const counts = groups.inventoryCounts(
+    files.map((file, i) => ({
+      file,
+      purpose: i === 4 ? "dependency" : "digest",
+      evidence: i === 5 ? "configuration declaration" : "explicit static usage",
+    })),
+  );
+  assert.deepEqual(Object.values(counts), [1, 2, 1, 1, 1, 1]);
+});

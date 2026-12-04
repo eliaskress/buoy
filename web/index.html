@@ -12,10 +12,11 @@
 <p id="status" role="status">Open a Buoy JSON inventory from your computer.</p>
 <details><summary>Generate an inventory</summary><p>From the Buoy checkout, scan a local repository with Node.js 22 or later. Python analysis also requires Python 3.</p><pre>node src/cli.mjs scan /path/to/repository --format json &gt; inventory.json</pre></details>
 <div class="stats" id="stats"></div></section>
-<section><div class="row"><h2>Observations</h2><input aria-label="Filter findings" id="query" type="search" placeholder="Filter algorithm, file or library"><select aria-label="Evidence level" id="evidence"><option value="">All evidence</option><option>explicit static usage</option><option>unresolved algorithm</option><option>dependency declared</option><option>configuration declaration</option><option>dependency in lockfile</option></select></div>
-<div class="table"><table><thead><tr><th>Algorithm</th><th>Purpose</th><th>Library</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div><p id="count"></p><button id="more" hidden>Show more</button>
+<section><div class="row"><h2>Observations</h2><input aria-label="Filter findings" id="query" type="search" placeholder="Filter algorithm, file or library"><select id="group" aria-label="Observation group"><option value="">All groups</option></select><select aria-label="Evidence level" id="evidence"><option value="">All evidence</option><option>explicit static usage</option><option>explicit API call</option><option>unresolved algorithm</option><option>dependency declared</option><option>configuration declaration</option><option>dependency in lockfile</option></select></div>
+<div class="table"><table><thead><tr><th>Algorithm or API</th><th>Group</th><th>Purpose</th><th>Library</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div><p id="count"></p><button id="more" hidden>Show more</button>
 </section><section><h2>Baseline comparison</h2><p>Choose an earlier scan of the same repository to see added and removed observations.</p><button id="compare" disabled>Open baseline</button><input type="file" id="baseline" accept=".json,application/json" hidden><p id="delta" role="status"></p><ul id="changes"></ul></section>
 <section id="reviews" hidden><h2>Policy review</h2><ul id="reviewItems"></ul></section><section id="history" hidden><h2>Scan history</h2><p id="checked"></p><ul id="timeline"></ul></section><footer>Local workspace · Files are processed in this browser.</footer></main>
+<script src="groups.cjs"></script>
 <!-- browser-scanner -->
 <script type="application/json" id="context">null</script>
 <script type="application/json" id="initial">null</script>
@@ -29,13 +30,13 @@ function valid(r){
 }
 function item(parent,tag,value){ const n=document.createElement(tag); n.textContent=value;parent.append(n);return n }
 function render(){
- const list=(report?.findings||[]).filter(f=>(!el('evidence').value||f.evidence===el('evidence').value)&&[f.algorithm,f.file,f.library,f.purpose].join(' ').toLowerCase().includes(el('query').value.toLowerCase()));
+ const list=(report?.findings||[]).filter(f=>(!el('group').value||inventoryGroup(f)===el('group').value)&&(!el('evidence').value||f.evidence===el('evidence').value)&&[f.algorithm,f.method,f.file,f.library,f.purpose].join(' ').toLowerCase().includes(el('query').value.toLowerCase()));
  el('rows').replaceChildren();
- for(const f of list.slice(0,limit)){ const row=item(el('rows'),'tr',''); for(const v of [f.algorithm??f.evidence,f.purpose,f.library,f.file+':'+f.line])item(row,'td',v) }
- el('count').textContent=list.length+' matching observations';el('more').hidden=list.length<=limit;
+ for(const f of list.slice(0,limit)){ const row=item(el('rows'),'tr',''); for(const v of [f.algorithm??f.method,inventoryGroup(f),f.purpose,f.library,f.file+':'+f.line])item(row,'td',v) }
+ el('count').textContent=list.length+' matching observations across selected groups';el('more').hidden=list.length<=limit;
 }
 function load(r,name){report=valid(r);el('history').hidden=true;el('reviews').hidden=true; limit=100;el('status').textContent=name;el('stats').replaceChildren();el('changes').replaceChildren();el('delta').textContent='';el('compare').disabled=false;el('download').disabled=false;
- for(const [label,n] of [['Analyzed files',r.coverage.analyzed],['Observations',r.findings.length],['Skipped sources',r.coverage.skipped.length]]){const block=item(el('stats'),'div','');item(block,'strong',n);item(block,'span',label)}render()}
+ for(const [label,n] of [['Analyzed files',r.coverage.analyzed],...Object.entries(inventoryCounts(r.findings)).filter(([label,n])=>n||label==="Application source"),['Skipped sources',r.coverage.skipped.length]]){const block=item(el('stats'),'div','');item(block,'strong',n);item(block,'span',label)}render()}
 async function read(file){if(!file||file.size>32*1024*1024)throw Error('Choose an inventory under 32 MB.');return valid(JSON.parse(await file.text()))}
 if(globalThis.scanBuoyFiles){el('sourceButton').hidden=false;el('sourceButton').onclick=()=>el('sources').click();el('sources').onchange=async e=>{el('sourceButton').disabled=true;try{if(e.target.files.length)load(await scanBuoyFiles(e.target.files),'Selected JavaScript and TypeScript files')}catch(err){el('status').textContent=err.message}finally{el('sourceButton').disabled=false;e.target.value=''}}}
 el('download').onclick=()=>{if(!report)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));a.download='buoy-inventory.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
@@ -46,7 +47,7 @@ el('baseline').onchange=async e=>{el('changes').replaceChildren();try{const b=aw
  const added=report.findings.filter(f=>!previous.has(f.id)),removed=b.findings.filter(f=>!current.has(f.id));el('delta').textContent=added.length+' added · '+removed.length+' removed';
  for(const [label,items] of [['Added',added],['Removed',removed]])for(const f of items.slice(0,100))item(el('changes'),'li',label+' · '+(f.algorithm??f.method)+' · '+f.file+':'+f.line);
  }catch(err){el('delta').textContent=err.message}e.target.value=''};
-el('more').onclick=()=>{limit+=100;render()};for(const id of ['query','evidence'])el(id).oninput=()=>{limit=100;render()};
+el('more').onclick=()=>{limit+=100;render()};for(const label of Object.keys(inventoryCounts([])))item(el('group'),'option',label);for(const id of ['query','evidence','group'])el(id).oninput=()=>{limit=100;render()};
 if(['localhost','127.0.0.1'].includes(location.hostname)&&location.protocol==='http:'){
  el('remote').hidden=false;el('tlsPanel').hidden=false;
  el('checkHost').onclick=async()=>{const view=el('tlsResult');view.hidden=false;
@@ -66,7 +67,7 @@ if(['localhost','127.0.0.1'].includes(location.hostname)&&location.protocol==='h
 const initial=JSON.parse(el('initial').textContent);if(initial)load(initial,'Embedded repository scan');else render();
 const context=JSON.parse(el('context').textContent);
 if(context){el('history').hidden=false;el('status').textContent=context.repository;el('checked').textContent='Last checked '+new Date(context.observed).toLocaleString();
-for(const scan of context.history)item(el('timeline'),'li',new Date(scan.recorded_at).toLocaleString()+' · '+scan.observations+' observations');
+for(const scan of context.history)item(el('timeline'),'li',new Date(scan.recorded_at).toLocaleString()+' · '+scan.observations+' total records');
 if(context.reviews?.length){el('reviews').hidden=false;for(const f of context.reviews)item(el('reviewItems'),'li',f.algorithm+' · '+f.file+':'+f.line+' · '+f.policy.guidance)}
 if(context.changes)el('delta').textContent=context.changes.added.length+' added · '+context.changes.removed.length+' removed since previous scan';}
 

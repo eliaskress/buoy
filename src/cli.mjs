@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import groups from "../web/groups.cjs";
+import { dashboardTemplate } from "./dashboard-template.mjs";
 import { randomUUID } from "node:crypto";
 import { saveSession, clearSession } from "./session.mjs";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
@@ -91,24 +93,20 @@ try {
     } else if (values.format === "policy")
       output(JSON.stringify(reviews, null, 2));
     else if (values.format === "html") {
-      const page = readFileSync(
-        new URL("../web/index.html", import.meta.url),
-        "utf8",
-      );
+      const page = dashboardTemplate();
       const data = JSON.stringify(report).replaceAll("<", "\\u003c");
       output(page.replace('id="initial">null', () => 'id="initial">' + data));
     } else if (values.format === "text") {
-      output(
-        report.coverage.analyzed +
-          " source files analyzed · " +
-          report.findings.length +
-          " observations",
-      );
+      output(report.coverage.analyzed + " files analyzed");
+      for (const [group, count] of Object.entries(
+        groups.inventoryCounts(report.findings),
+      ))
+        output(group, count);
       for (const f of report.findings)
         output(
           JSON.stringify(f.file) + ":" + f.line,
           f.method,
-          f.algorithm ?? "(unresolved)",
+          f.algorithm ?? f.evidence,
         );
       output("Coverage", JSON.stringify(report.coverage));
     } else if (values.format === "json")
@@ -118,7 +116,7 @@ try {
         ruleId: "cryptographic-inventory",
         level: "note",
         message: {
-          text: f.method + " · " + (f.algorithm ?? "unresolved algorithm"),
+          text: f.method + " · " + (f.algorithm ?? f.evidence),
         },
         partialFingerprints: { buoyId: f.id },
         locations: [

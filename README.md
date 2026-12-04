@@ -61,3 +61,5 @@ The composite action in `action.yml` scans the checkout, exposes the normalized 
 The scanner respects directory-level .gitignore and .buoyignore rules, skips hidden and generated directories and symlinks, and reports skipped supported sources. File-size limit is 1 MiB. Go coverage is lexical. Wrappers, runtime-loaded modules, transitive dependency graphs, configuration formats, and cross-file dataflow require further coverage. A repository with zero observations can still use cryptography.
 
 Apache-2.0. Current release status and open acceptance criteria are in [the release checklist](docs/RELEASE.md).
+
+The CLI and dashboard group observations by application source, scripts/tests, generated/output files, configuration, dependency evidence and other source. Groups use file paths and evidence type; they describe repository location, not runtime reachability. Opening an earlier inventory applies the same grouping without rescanning. Node randomBytes and timingSafeEqual calls report their API and purpose without assigning an algorithm. A rescan is required to detect newly supported APIs.

@@ -1,3 +1,4 @@
+import { dashboardTemplate } from "./dashboard-template.mjs";
 import { browserBundle } from "./browser-build.mjs";
 import { resolve, basename, join } from "node:path";
 import { mkdirSync, writeFileSync, renameSync, readFileSync } from "node:fs";
@@ -7,10 +8,7 @@ import { scan, diff } from "./inventory.mjs";
 import { assess } from "./exports.mjs";
 
 export function html(report, context) {
-  const page = readFileSync(
-    new URL("../web/index.html", import.meta.url),
-    "utf8",
-  );
+  const page = dashboardTemplate();
   const inline = (data) => JSON.stringify(data).replaceAll("<", "\\u003c");
   return page
     .replace(

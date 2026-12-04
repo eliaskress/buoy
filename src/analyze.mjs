@@ -10,6 +10,10 @@ const rules = new Map([
   ["generateKeyPair", "key generation"],
   ["generateKeyPairSync", "key generation"],
 ]);
+const operations = new Map([
+  ["randomBytes", "random byte generation"],
+  ["timingSafeEqual", "timing-safe comparison"],
+]);
 const algorithms = new Set([
   "sha1",
   "sha224",
@@ -192,7 +196,9 @@ export function analyze(file, source) {
       const method = parts.join(".");
       let purpose, algorithm;
       const arg = node.arguments[0];
-      if (library === "node:crypto" && rules.has(method)) {
+      if (library === "node:crypto" && operations.has(method)) {
+        purpose = operations.get(method);
+      } else if (library === "node:crypto" && rules.has(method)) {
         purpose = rules.get(method);
         algorithm = literal(arg);
       } else if (
@@ -237,7 +243,9 @@ export function analyze(file, source) {
           algorithm,
           evidence: algorithm
             ? "explicit static usage"
-            : "unresolved algorithm",
+            : library === "node:crypto" && operations.has(method)
+              ? "explicit API call"
+              : "unresolved algorithm",
         });
       }
     }
