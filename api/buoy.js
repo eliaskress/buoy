@@ -1,3 +1,4 @@
+import { reviewBaselines } from "../hosted/advisories.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { cloudPlan } from "../src/cloud-pricing.mjs";
 import { hostedDatabase } from "../hosted/db.mjs";
@@ -68,6 +69,7 @@ async function handle(req, db, env, send) {
     )
       return reply({}, 403);
     await markOverdue(db);
+    await reviewBaselines(db);
     const days = Number(env.BUOY_HISTORY_DAYS);
     if (!Number.isSafeInteger(days) || days < 1)
       throw new RequestError(503, "History retention unconfigured.");
@@ -108,7 +110,7 @@ async function handle(req, db, env, send) {
               to: [row.recipient],
               subject: row.event.startsWith("deployment/")
                 ? "Buoy: production commit shipped without a successful scan"
-                : "Buoy repository monitoring",
+                : row.event.startsWith("advisory/") ? "Buoy: new cryptographic guidance matches your inventory" : "Buoy repository monitoring",
               text: row.body,
             }),
           });
@@ -134,10 +136,27 @@ async function handle(req, db, env, send) {
   if (user?.scope !== "admin")
     return reply({ error: "Workspace administrator key required." }, 403);
   if (path === "/v1/monitor" && req.method === "POST") {
+    const data = await req.json();
+    if (data?.operation === "advisory-preference") {
+      const { id, advisoryAlerts } = data;
+    if (typeof advisoryAlerts !== "boolean" || typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))
+      throw new RequestError(422, "A monitor ID and advisory alert preference are required.");
+    if (advisoryAlerts && !(await active(user.workspace))) throw new RequestError(402,"Monitoring subscription required.");
+    await db.transaction(async tx => {
+      const owned = await tx.query("SELECT id FROM monitors WHERE workspace=$1 AND id=$2 FOR UPDATE",[user.workspace,id]);
+      if (!owned.rows.length) throw new RequestError(404,"Repository not enrolled.");
+      if (advisoryAlerts) await tx.query("INSERT INTO monitor_advisory_settings(monitor) VALUES($1) ON CONFLICT DO NOTHING",[id]);
+      else {
+        await tx.query("DELETE FROM monitor_advisory_settings WHERE monitor=$1",[id]);
+        await tx.query("DELETE FROM monitor_mail WHERE monitor=$1 AND sent IS NULL AND event LIKE 'advisory/%'",[id]);
+      }
+    });
+    return reply({advisoryAlerts});
+  }
     const entitlement = await access(user.workspace);
     if (!entitlement.active)
       return reply({ error: "Active subscription required." }, 402);
-    const { repository, recipient } = await req.json();
+    const { repository, recipient } = data;
     return reply(
       await enroll(
         db,
@@ -155,7 +174,7 @@ async function handle(req, db, env, send) {
     return reply(
       (
         await db.query(
-          `SELECT id,repo,state,successful,due,
+          `SELECT id,repo,state,successful,due, EXISTS(SELECT 1 FROM monitor_advisory_settings s WHERE s.monitor=m.id) AS advisory_alerts,
            (SELECT count(*)::int FROM monitor_coverage c WHERE c.monitor=m.id AND c.deployed IS NOT NULL AND c.scanned IS NULL) AS deployments_without_scan,
            (SELECT revision FROM monitor_coverage c WHERE c.monitor=m.id AND c.deployed IS NOT NULL AND c.scanned IS NULL ORDER BY deployed DESC LIMIT 1) AS latest_unscanned_revision
            FROM monitors m WHERE workspace=$1`,
