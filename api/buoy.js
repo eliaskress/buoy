@@ -1,4 +1,5 @@
 import { reviewBaselines } from "../hosted/advisories.mjs";
+import { preview, approve, lockWorkspace, checkPending } from "../hosted/repository-approval.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { cloudPlan } from "../src/cloud-pricing.mjs";
 import { hostedDatabase } from "../hosted/db.mjs";
@@ -135,6 +136,15 @@ async function handle(req, db, env, send) {
   const user = await identity(db, key);
   if (user?.scope !== "admin")
     return reply({ error: "Workspace administrator key required." }, 403);
+  const expansion = ["test", "live"].includes(env.BUOY_STRIPE_MODE) &&
+    Boolean(payments && env.BUOY_STRIPE_EXTRA_PRICE?.startsWith("price_"));
+  if (["/v1/monitor/quote", "/v1/monitor/approve"].includes(path) && req.method === "POST") {
+    if (!expansion || (await access(user.workspace)).plan !== "paid") return reply({error:"Paid workspace with repository billing required."}, 403);
+    const body = await req.json();
+    return path.endsWith("/quote")
+      ? reply(await preview(db,user.workspace,body,payments,env.BUOY_STRIPE_EXTRA_PRICE))
+      : reply(await approve(db,user.workspace,body.id,payments,env.BUOY_STRIPE_EXTRA_PRICE),201);
+  }
   if (path === "/v1/monitor" && req.method === "POST") {
     const data = await req.json();
     if (data?.operation === "advisory-preference") {
@@ -163,7 +173,7 @@ async function handle(req, db, env, send) {
         user.workspace,
         repository,
         recipient,
-        entitlement.plan === "trial" ? cloudPlan.includedRepositories : Number(env.BUOY_REPOSITORY_LIMIT),
+        entitlement.plan === "trial" || expansion ? cloudPlan.includedRepositories : Number(env.BUOY_REPOSITORY_LIMIT),
       ),
       201,
     );
@@ -185,12 +195,18 @@ async function handle(req, db, env, send) {
   if (path === "/v1/monitor" && req.method === "DELETE") {
     const { id } = await req.json();
     await db.transaction(async (tx) => {
+      if (expansion) { await lockWorkspace(tx,user.workspace); await checkPending(tx,user.workspace); }
       const row = (
         await tx.query(
           "DELETE FROM monitors WHERE workspace=$1 AND id=$2 RETURNING repo",
           [user.workspace, id],
         )
       ).rows[0];
+      if (row && expansion) {
+        const { rows: [counts] } = await tx.query("SELECT count(*)::int AS n FROM monitors WHERE workspace=$1", [user.workspace]);
+        if (counts.n >= cloudPlan.includedRepositories)
+          await payments.reduceRepositoryQuantity(tx, user.workspace, env.BUOY_STRIPE_EXTRA_PRICE, counts.n - cloudPlan.includedRepositories, id);
+      }
       if (row)
         await tx.query(
           "DELETE FROM reports WHERE workspace=$1 AND repository=$2",
@@ -200,7 +216,7 @@ async function handle(req, db, env, send) {
     return reply({ disconnected: true });
   }
   if (path === "/v1/billing/status" && req.method === "GET")
-    return reply({ ...(await access(user.workspace)), checkoutAvailable: Boolean(payments) });
+    return reply({ ...(await access(user.workspace)), checkoutAvailable: Boolean(payments), expansionAvailable: expansion });
   if (path === "/v1/billing/trial" && req.method === "POST") {
     if (!trialsEnabled) return reply({ error: "Trial enrollment unavailable." }, 503);
     const current = await access(user.workspace);

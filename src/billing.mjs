@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { RequestError } from "./store.mjs";
 
-// Sandbox-only configuration is independent of Blue Jetty app licenses.
+// Buoy subscriptions are independent of Blue Jetty app licenses.
 export function billing(config, transport = fetch) {
   const live = config.mode === "live";
   if (
@@ -68,6 +68,70 @@ export function billing(config, transport = fetch) {
   }
   return {
     status,
+    async quoteRepository(db, workspace, extraPrice, quantity, timestamp) {
+      const customer = (await db.query("SELECT customer FROM customers WHERE workspace=$1", [workspace])).rows[0]?.customer;
+      if (!customer) throw new RequestError(409, "A paid workspace is required.");
+      const query = new URLSearchParams({ customer, price: config.price, status: "active", limit: "2" });
+      const { data } = await stripe("subscriptions?" + query);
+      const sub = data[0];
+      if (data.length !== 1 || sub.cancel_at_period_end || sub.pending_update || sub.items.has_more)
+        throw new RequestError(409, "Review the subscription before adding a repository.");
+      const base = sub.items.data.find(item => item.price.id === config.price);
+      const extra = sub.items.data.find(item => item.price.id === extraPrice);
+      if (sub.items.data.length !== (extra ? 2 : 1) || base?.quantity !== 1 ||
+          base.price.unit_amount !== 2900 || base.price.currency !== "usd" ||
+          base.price.recurring?.interval !== "month" || (extra?.quantity ?? 0) !== quantity - 1)
+        throw new RequestError(409, "Subscription quantities or prices need reconciliation.");
+      const price = extra?.price ?? await stripe("prices/" + encodeURIComponent(extraPrice));
+      if (price.unit_amount !== 300 || price.currency !== "usd" || price.recurring?.interval !== "month" ||
+          price.recurring.interval_count !== 1 || price.recurring.usage_type !== "licensed")
+        throw new RequestError(409, "Additional repository pricing needs review.");
+      const item = extra ? { id: extra.id } : { price: extraPrice };
+      const change = { ...item, quantity: String(quantity) };
+      const params = { subscription: sub.id, customer, "subscription_details[proration_date]": String(timestamp),
+        "subscription_details[proration_behavior]": "always_invoice" };
+      for (const [k,v] of Object.entries(change)) params["subscription_details[items][0][" + k + "]"] = v;
+      const invoice = await stripe("invoices/create_preview", params);
+      if (invoice.currency !== "usd" || !Number.isSafeInteger(invoice.amount_due) || invoice.amount_due < 0)
+        throw new RequestError(502, "Unexpected invoice preview.");
+      return { subscription: sub.id, change, due: invoice.amount_due, timestamp, quantity };
+    },
+    async approveRepository(quote, id) {
+      const params = { proration_date: String(quote.timestamp), proration_behavior: "always_invoice",
+        payment_behavior: "error_if_incomplete", "expand[]": "latest_invoice" };
+      for (const [k,v] of Object.entries(quote.change)) params["items[0][" + k + "]"] = v;
+      const sub = await stripe("subscriptions/" + encodeURIComponent(quote.subscription), params, "buoy-repository-" + id);
+      const invoice = sub.latest_invoice;
+      if (sub.id !== quote.subscription || invoice?.status !== "paid" || invoice.currency !== "usd" ||
+          invoice.amount_due !== quote.due || !invoice.id)
+        throw new RequestError(409, "Invoice requires reconciliation before enrollment.");
+      return invoice.id;
+    },
+    async reduceRepositoryQuantity(db, workspace, extraPrice, remaining, monitorId) {
+      const customer = (await db.query("SELECT customer FROM customers WHERE workspace=$1", [workspace])).rows[0]?.customer;
+      if (!customer) throw new RequestError(409, "Repository billing needs reconciliation.");
+      const query = new URLSearchParams({ customer, price: config.price, status: "all", limit: "100" });
+      const page = await stripe("subscriptions?" + query);
+      const continuing = page.data.filter(sub => !["canceled", "incomplete_expired"].includes(sub.status));
+      if (page.has_more || continuing.length > 1)
+        throw new RequestError(409, "Review subscriptions before disconnecting.");
+      if (!continuing.length) return;
+      const [sub] = continuing;
+      if (sub.items.has_more || sub.pending_update)
+        throw new RequestError(409, "Subscription update requires reconciliation.");
+      const item = sub.items.data.find(entry => entry.price.id === extraPrice);
+      // A retry can observe the Stripe change before the database transaction commits.
+      if ((item?.quantity ?? 0) === remaining) return;
+      if (item?.quantity !== remaining + 1)
+        throw new RequestError(409, "Additional repository quantity needs reconciliation.");
+      const change = { "items[0][id]": item.id, proration_behavior: "none" };
+      if (remaining) change["items[0][quantity]"] = String(remaining);
+      else change["items[0][deleted]"] = "true";
+      const updated = await stripe("subscriptions/" + encodeURIComponent(sub.id), change, "buoy-disconnect-" + monitorId);
+      const result = updated.items?.data?.find(entry => entry.price.id === extraPrice);
+      if (updated.id !== sub.id || !updated.items || updated.items.has_more || (result?.quantity ?? 0) !== remaining)
+        throw new RequestError(409, "Verify the subscription change before disconnecting.");
+    },
     async session(db, workspace, portal) {
       const id = await customer(db, workspace);
       if (portal)
