@@ -32,6 +32,12 @@ export async function migrate(db) {
       workspace uuid PRIMARY KEY REFERENCES workspaces,
       expires_at timestamptz NOT NULL DEFAULT (now() + interval '14 days')
     );
+    CREATE TABLE IF NOT EXISTS repository_approvals (
+      id uuid PRIMARY KEY, workspace uuid NOT NULL REFERENCES workspaces, repo text NOT NULL,
+      recipient text NOT NULL, quote jsonb NOT NULL, state text NOT NULL DEFAULT 'quoted',
+      invoice text UNIQUE, created timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS repository_approval_pending ON repository_approvals(workspace) WHERE state='pending';
     CREATE TABLE IF NOT EXISTS monitors (
       id uuid PRIMARY KEY, workspace uuid NOT NULL REFERENCES workspaces,
       repo text NOT NULL, recipient text NOT NULL, digest text UNIQUE NOT NULL,
