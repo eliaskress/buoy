@@ -63,6 +63,7 @@ export function billing(config, transport = fetch) {
         "&status=all&limit=100",
     );
     return {
+      previouslySubscribed: subs.data.length > 0,
       active: subs.data.some((s) => ["active", "trialing"].includes(s.status)),
     };
   }
@@ -143,6 +144,7 @@ export function billing(config, transport = fetch) {
         ).url;
       const params = {
         mode: "subscription",
+        client_reference_id: workspace,
         customer: id,
         "line_items[0][price]": config.price,
         "line_items[0][quantity]": "1",
@@ -153,7 +155,7 @@ export function billing(config, transport = fetch) {
         await stripe(
           "checkout/sessions",
           params,
-          "buoy-checkout-" + workspace + "-" + Math.floor(Date.now() / 1800000),
+          "buoy-checkout-v2-" + workspace + "-" + Math.floor(Date.now() / 1800000),
         )
       ).url;
     },
