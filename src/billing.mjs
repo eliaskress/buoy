@@ -6,7 +6,7 @@ export function billing(config, transport = fetch) {
   const live = config.mode === "live";
   if (
     (live && !config.returnUrl?.startsWith("https://")) ||
-    !config.key?.startsWith(live ? "sk_live_" : "sk_test_") ||
+    !(live ? /^(?:rk|sk)_live_/.test(config.key) : /^(?:rk|sk)_test_/.test(config.key)) ||
     !config.secret?.startsWith("whsec_") ||
     !config.price?.startsWith("price_")
   )
