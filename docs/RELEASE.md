@@ -21,3 +21,7 @@ For Java, parse JCA/JCE/JSSE call sites and bind provider selection. For .NET, r
 ## Benchmark interpretation
 
 The regression suite verifies individual evidence and isolation behaviors. Its assertions are targeted fixtures and do not establish ecosystem-wide precision, recall or post-quantum readiness. Establish labeled independent repositories and a versioned expected inventory before publishing accuracy claims.
+
+## Local acceptance evidence
+
+The 16-file hand-labeled regression corpus produced nine expected observations, zero additional observations and zero missed observations. The unit and integration suite also exercises the portable browser parser against the CLI, policy exports, tenant isolation, idempotent synchronization, incomplete scan preservation and workspace persistence across database restarts. A freshly packed tarball installed into an empty npm cache in offline mode and emitted a CycloneDX 1.6 BOM from a Python fixture. Network-bound release checks require a host that permits loopback listening and outbound HTTPS.
