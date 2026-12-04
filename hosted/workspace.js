@@ -30,11 +30,14 @@ function run(fn) {
     }
   };
 }
+let needsApproval = false;
+let pendingApproval;
 async function refresh() {
   const [billing, rows] = await Promise.all([
     api("billing/status"),
     api("monitor"),
   ]);
+  needsApproval = billing.expansionAvailable && billing.plan === "paid" && rows.length >= 10;
   const messages = {
     paid: "Monitoring subscription active.",
     eligible: "Start a 14-day trial for up to ten repositories. Your trial ends automatically.",
@@ -89,6 +92,7 @@ async function refresh() {
   }
 }
 el("admin").oninput = () => {
+  pendingApproval = undefined;
   el("workspace").hidden = true;
   el("setup").hidden = true;
   el("token").textContent = "";
@@ -110,10 +114,21 @@ for (const id of ["checkout", "portal"])
     location.assign(url);
   });
 el("enroll").onsubmit = run(async () => {
-  const { key } = await api("monitor", "POST", {
-    repository: el("repo").value.trim(),
-    recipient: el("email").value.trim(),
-  });
+  const enrollment = { repository: el("repo").value.trim(), recipient: el("email").value.trim() };
+  let result;
+  if (needsApproval) {
+    const fingerprint = JSON.stringify(enrollment);
+    if (pendingApproval?.fingerprint !== fingerprint) {
+      const quote = await api("monitor/quote", "POST", enrollment);
+      const usd = cents => (cents / 100).toLocaleString("en-US", {style:"currency", currency:"USD"});
+      if (!confirm("Add " + enrollment.repository + " for $3/month? Monthly bill changes from " +
+        usd(quote.current) + " to " + usd(quote.revised) + ". Due now: " + usd(quote.due) + ".")) return;
+      pendingApproval = {fingerprint, id: quote.id};
+    }
+    result = await api("monitor/approve", "POST", {id: pendingApproval.id});
+    pendingApproval = undefined;
+  } else result = await api("monitor", "POST", enrollment);
+  const {key} = result;
   el("token").textContent = key;
   el("origin").textContent = location.origin;
   el("setup").hidden = false;

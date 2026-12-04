@@ -3,17 +3,24 @@ import { record, RequestError } from "../src/store.mjs";
 import groups from "../web/groups.cjs";
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 
-export async function enroll(db, workspace, repo, recipient, limit) {
+export function validateEnrollment(repo, recipient) {
   if (
+    typeof repo !== "string" || typeof recipient !== "string" ||
     !/^[\w.-]+\/[\w.-]+$/.test(repo) ||
     repo.length > 159 ||
     !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient) ||
     recipient.length > 254
   )
     throw new RequestError(422, "Invalid repository or recipient.");
+}
+export async function enroll(db, workspace, repo, recipient, limit) {
+  validateEnrollment(repo, recipient);
+  return db.transaction(tx => insertEnrollment(tx, workspace, repo, recipient, limit));
+}
+export async function insertEnrollment(tx, workspace, repo, recipient, limit) {
   const key = randomBytes(32).toString("base64url");
   const id = randomUUID();
-  await db.transaction(async (tx) => {
+
     await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
       workspace,
     ]);
@@ -39,7 +46,6 @@ export async function enroll(db, workspace, repo, recipient, limit) {
       "INSERT INTO monitors(id,workspace,repo,recipient,digest) VALUES($1,$2,$3,$4,$5)",
       [id, workspace, repo, recipient, hash(key)],
     );
-  });
   return { id, key };
 }
 
