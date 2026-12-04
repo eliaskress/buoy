@@ -1,0 +1,61 @@
+# buoy.
+
+## Know what keeps you afloat.
+
+Cryptographic discovery, intelligence and continuous monitoring for modern software.
+
+Buoy is a standalone Blue Jetty project. It inventories supported cryptographic calls and declared libraries, preserves source locations, and shows what changed between repository revisions.
+
+### Run locally
+
+Install Node.js 22 or later and Python 3, then run these commands from the Buoy checkout. Installation needs the package registry once. Local scans work offline.
+
+```sh
+npm ci --ignore-scripts
+node src/cli.mjs scan /path/to/repository
+node src/cli.mjs monitor /path/to/repository .buoy/dashboard
+```
+
+Open `.buoy/dashboard/index.html` in a browser. Select **Scan source files** to inspect individual JavaScript or TypeScript files directly on your device, or **Open scan** for a previously exported inventory. **Export JSON** saves the current inventory. The monitor checks the source every 30 seconds, saves changed inventories in embedded PostgreSQL and atomically replaces the dashboard after each successful scan. Refresh the page to see the latest check. Ctrl-C stops monitoring. Use a private output directory outside the scanned source, or an excluded directory such as `.buoy`. Add `--once` for a scheduled job. The dashboard works directly from disk.
+
+### Inspect and export
+
+```sh
+node src/cli.mjs scan . --format json > /tmp/current.json
+node src/cli.mjs diff /tmp/baseline.json /tmp/current.json --fail-on-additions
+node src/cli.mjs scan . --format cbom > /tmp/cbom.json
+node src/cli.mjs scan . --format sarif > /tmp/inventory.sarif
+node src/cli.mjs scan . --format policy
+npm test
+```
+
+JSON preserves source file, line, API, algorithm when resolved, evidence and coverage. SARIF reports informational observations. CycloneDX 1.6 describes algorithm assets, libraries and dependencies. The policy report lists the rule version, rationale and references for review. Exit 0 indicates success, 1 indicates newly added observations when requested, and 2 indicates an error or incomplete scan. A declared library is a capability. A static call is evidence about source code. Runtime negotiation is a separate observation.
+
+### Local workspace API
+
+Run `npm run workspace:init` once while the API is stopped. Buoy writes read, write and administration keys to a mode-0600 file under `.buoy`. Then run `npm start` and open http://127.0.0.1:4173. Expand **Connect a local workspace** to load repository history with a workspace read key. Supply the credentials file path printed by initialization to upload a normalized inventory.
+
+```sh
+BUOY_CREDENTIAL_FILE=.buoy/WORKSPACE-ID.json node src/cli.mjs sync /path/to/repository owner/repo revision-id
+```
+
+The API stores immutable revisions, scopes reads to the workspace, and accepts exact retries. The local monitor keeps its own PostgreSQL directory. Keep one process per data directory. Back up the whole directory after a clean shutdown. The serving process binds loopback. The HTTP API and dashboard share an origin. See [OpenAPI](web/openapi.json) and [operations](docs/OPERATIONS.md).
+
+### CI
+
+The composite action in `action.yml` scans the checkout, exposes the normalized inventory file path as an output, and optionally compares a supplied baseline. Use Node 22+ and Python 3 on the runner. Pin the Buoy action to the reviewed commit when consuming it from another repository. The workflow in this repository runs the tests and invokes the action.
+
+### Current coverage
+
+| Input | Evidence |
+| --- | --- |
+| JavaScript / TypeScript | Compiler-bound Node crypto imports, aliases and common CommonJS bindings. Selected Web Crypto, JOSE, JWT, CryptoJS and forge calls. Literal algorithms and unresolved calls are distinguished. |
+| Python | Isolated Python AST analysis for hashlib, hmac and selected cryptography, PyCryptodome, PyJWT, OpenSSL and TLS APIs. Explicit imports and aliases are supported. |
+| Go | Token-based analysis of selected standard library crypto constructors and functions, including import aliases. |
+| Dependency manifests | Selected direct declarations and npm, pnpm, Yarn, Pipenv, Poetry, uv and Go lockfile records. |
+| Configuration and certificates | Selected Nginx, Apache and OpenSSH directives, plus PEM certificate public-key types. |
+| TLS endpoint | Authorized, allowlisted hostname, one verified TLS handshake, certificate public key, expiry and negotiated cipher. |
+
+The scanner respects directory-level .gitignore and .buoyignore rules, skips hidden and generated directories and symlinks, and reports skipped supported sources. File-size limit is 1 MiB. Go coverage is lexical. Wrappers, runtime-loaded modules, transitive dependency graphs, configuration formats, and cross-file dataflow require further coverage. A repository with zero observations can still use cryptography.
+
+Apache-2.0. Current release status and open acceptance criteria are in [the release checklist](docs/RELEASE.md).

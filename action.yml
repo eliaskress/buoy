@@ -1,0 +1,31 @@
+name: Buoy repository inventory
+description: Analyze a checkout and export normalized cryptographic observations
+inputs:
+  repository:
+    description: Directory to analyze
+    default: .
+  baseline:
+    description: Optional previous Buoy JSON inventory
+    default: ''
+outputs:
+  inventory:
+    description: Path to the generated JSON file on the runner
+    value: ${{ steps.scan.outputs.inventory }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      id: scan
+      env:
+        BUOY_ACTION: ${{ github.action_path }}
+        BUOY_SOURCE: ${{ inputs.repository }}
+        BUOY_BASELINE: ${{ inputs.baseline }}
+      run: |
+        set -euo pipefail
+        npm ci --prefix "$BUOY_ACTION" --ignore-scripts --no-audit
+        inventory="$(mktemp "$RUNNER_TEMP/buoy.XXXXXX")"
+        node "$BUOY_ACTION/src/cli.mjs" scan "$BUOY_SOURCE" --format json > "$inventory"
+        echo "inventory=$inventory" >> "$GITHUB_OUTPUT"
+        if [ -n "$BUOY_BASELINE" ]; then
+          node "$BUOY_ACTION/src/cli.mjs" diff "$BUOY_BASELINE" "$inventory" --fail-on-additions
+        fi

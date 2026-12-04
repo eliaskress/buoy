@@ -1,0 +1,39 @@
+{
+  "name": "buoy",
+  "version": "0.1.0-dev.0",
+  "description": "Local cryptographic dependency discovery by Blue Jetty",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "buoy": "src/cli.mjs"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "web",
+    "docs"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "node src/server.mjs",
+    "workspace:init": "node src/server.mjs init"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "ignore": "7.0.8",
+    "typescript": "6.0.3"
+  },
+  "bundleDependencies": [
+    "@electric-sql/pglite",
+    "ajv",
+    "ajv-formats",
+    "ignore",
+    "typescript"
+  ]
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>buoy. · Local cryptographic inventory</title>
+<style>
+:root{font:16px/1.5 Inter,system-ui,sans-serif;color:#143334;background:#f6f6ef}*{box-sizing:border-box}body{margin:0}main,nav{max-width:1080px;margin:auto;padding:24px}nav{display:flex;align-items:baseline;gap:1rem;border-bottom:1px solid #c9d4ca}b.brand{font: bold 42px/1 Georgia,serif;letter-spacing:-3px}nav small{font-size:13px;color:#496260}header{padding:36px 0 28px}h1{font:normal clamp(2.6rem,6vw,5.5rem)/1 Georgia,serif;letter-spacing:-.055em;margin:0;max-width:17ch}header p{max-width:47ch;color:#496260}h2{font-size:22px;letter-spacing:-.035em}section{border-top:1px solid #b8c8c1;padding:16px 0}button,.action,select,input{font:inherit;border:1px solid #8fa49a;border-radius:6px;padding:8px 12px;background:white;color:inherit}.action,button{cursor:pointer}.primary{background:#124c48;color:white;border-color:#124c48}.row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.stats{display:flex;gap:32px;flex-wrap:wrap}.stats strong{display:block;font-size:32px}.stats span,footer,small{color:#466361}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:10px 6px;border-bottom:1px solid #d1dbd3;overflow-wrap:anywhere}th{color:#476360}.table{overflow:auto}pre{overflow:auto;background:#e6ece4;padding:12px;border-radius:6px}footer{margin:25px 0}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #cb6238}label{font-size:14px}#status{color:#704721}details{margin:1rem 0}summary{cursor:pointer}
+</style>
+<nav><b class="brand">buoy.</b><small>by Blue Jetty</small></nav>
+<main><header><h1>Know what keeps you afloat.</h1><p>Cryptographic discovery, intelligence and continuous monitoring for modern software.</p></header>
+<section id="remote" hidden><details><summary>Connect a local workspace</summary><div class="row"><input id="key" type="password" autocomplete="off" placeholder="Workspace read key" aria-label="Workspace read key"><button id="connect">Load repositories</button><select id="repo" aria-label="Repository" hidden></select><select id="revisions" aria-label="Scan revision" hidden></select></div><p id="apiStatus" role="status"></p></details></section>
+<section id="tlsPanel" hidden><details><summary>Check an authorized HTTPS domain</summary><p>Observe the negotiated TLS protocol, cipher and certificate for a hostname configured by your workspace operator.</p><div class="row"><input id="hostname" placeholder="example.org" aria-label="Authorized hostname"><input type="password" autocomplete="off" id="writeKey" aria-label="Workspace write key" placeholder="Workspace write key"></div><p><label><input id="authorized" type="checkbox"> I have permission to assess this hostname.</label></p><button id="checkHost">Check domain</button><pre id="tlsResult" aria-live="polite" hidden></pre></details></section>
+<section><div class="row"><h2>Repository inventory</h2><button class="primary" id="sourceButton" hidden>Scan source files</button><input type="file" multiple id="sources" accept=".js,.mjs,.cjs,.jsx,.ts,.mts,.cts,.tsx" hidden><button id="open">Open scan</button><button id="download" disabled>Export JSON</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+<p id="status" role="status">Open a Buoy JSON inventory from your computer.</p>
+<details><summary>Generate an inventory</summary><p>From the Buoy checkout, scan a local repository with Node.js 22 or later. Python analysis also requires Python 3.</p><pre>node src/cli.mjs scan /path/to/repository --format json &gt; inventory.json</pre></details>
+<div class="stats" id="stats"></div></section>
+<section><div class="row"><h2>Observations</h2><input aria-label="Filter findings" id="query" type="search" placeholder="Filter algorithm, file or library"><select aria-label="Evidence level" id="evidence"><option value="">All evidence</option><option>explicit static usage</option><option>unresolved algorithm</option><option>dependency declared</option><option>configuration declaration</option><option>dependency in lockfile</option></select></div>
+<div class="table"><table><thead><tr><th>Algorithm</th><th>Purpose</th><th>Library</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div><p id="count"></p><button id="more" hidden>Show more</button>
+</section><section><h2>Baseline comparison</h2><p>Choose an earlier scan of the same repository to see added and removed observations.</p><button id="compare" disabled>Open baseline</button><input type="file" id="baseline" accept=".json,application/json" hidden><p id="delta" role="status"></p><ul id="changes"></ul></section>
+<section id="reviews" hidden><h2>Policy review</h2><ul id="reviewItems"></ul></section><section id="history" hidden><h2>Scan history</h2><p id="checked"></p><ul id="timeline"></ul></section><footer>Local workspace · Files are processed in this browser.</footer></main>
+<!-- browser-scanner -->
+<script type="application/json" id="context">null</script>
+<script type="application/json" id="initial">null</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+let report, limit=100;
+function valid(r){
+  if(r?.version!==1 || r.adapter!=='buoy-static-v1'||!r.coverage||!Number.isSafeInteger(r.coverage.analyzed)||!Array.isArray(r.coverage.skipped)||!Array.isArray(r.findings)||r.findings.length>200000||r.findings.some(f=>!f||!['id','library','purpose','file','evidence'].every(k=>typeof f[k]==='string')||!(f.algorithm===null||typeof f.algorithm==='string')))throw Error('Choose a Buoy inventory JSON file.');
+  return r;
+}
+function item(parent,tag,value){ const n=document.createElement(tag); n.textContent=value;parent.append(n);return n }
+function render(){
+ const list=(report?.findings||[]).filter(f=>(!el('evidence').value||f.evidence===el('evidence').value)&&[f.algorithm,f.file,f.library,f.purpose].join(' ').toLowerCase().includes(el('query').value.toLowerCase()));
+ el('rows').replaceChildren();
+ for(const f of list.slice(0,limit)){ const row=item(el('rows'),'tr',''); for(const v of [f.algorithm??f.evidence,f.purpose,f.library,f.file+':'+f.line])item(row,'td',v) }
+ el('count').textContent=list.length+' matching observations';el('more').hidden=list.length<=limit;
+}
+function load(r,name){report=valid(r);el('history').hidden=true;el('reviews').hidden=true; limit=100;el('status').textContent=name;el('stats').replaceChildren();el('changes').replaceChildren();el('delta').textContent='';el('compare').disabled=false;el('download').disabled=false;
+ for(const [label,n] of [['Analyzed files',r.coverage.analyzed],['Observations',r.findings.length],['Skipped sources',r.coverage.skipped.length]]){const block=item(el('stats'),'div','');item(block,'strong',n);item(block,'span',label)}render()}
+async function read(file){if(!file||file.size>32*1024*1024)throw Error('Choose an inventory under 32 MB.');return valid(JSON.parse(await file.text()))}
+if(globalThis.scanBuoyFiles){el('sourceButton').hidden=false;el('sourceButton').onclick=()=>el('sources').click();el('sources').onchange=async e=>{el('sourceButton').disabled=true;try{if(e.target.files.length)load(await scanBuoyFiles(e.target.files),'Selected JavaScript and TypeScript files')}catch(err){el('status').textContent=err.message}finally{el('sourceButton').disabled=false;e.target.value=''}}}
+el('download').onclick=()=>{if(!report)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));a.download='buoy-inventory.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+el('open').onclick=()=>el('file').click();el('compare').onclick=()=>el('baseline').click();
+el('file').onchange=async e=>{try{load(await read(e.target.files[0]),e.target.files[0].name)}catch(err){el('status').textContent=err.message}e.target.value=''};
+el('baseline').onchange=async e=>{el('changes').replaceChildren();try{const b=await read(e.target.files[0]);if(b.coverage.skipped.length||report.coverage.skipped.length)throw Error('Comparison requires two scans with no skipped source files.');
+ const previous=new Set(b.findings.map(f=>f.id)), current=new Set(report.findings.map(f=>f.id));
+ const added=report.findings.filter(f=>!previous.has(f.id)),removed=b.findings.filter(f=>!current.has(f.id));el('delta').textContent=added.length+' added · '+removed.length+' removed';
+ for(const [label,items] of [['Added',added],['Removed',removed]])for(const f of items.slice(0,100))item(el('changes'),'li',label+' · '+(f.algorithm??f.method)+' · '+f.file+':'+f.line);
+ }catch(err){el('delta').textContent=err.message}e.target.value=''};
+el('more').onclick=()=>{limit+=100;render()};for(const id of ['query','evidence'])el(id).oninput=()=>{limit=100;render()};
+if(['localhost','127.0.0.1'].includes(location.hostname)&&location.protocol==='http:'){
+ el('remote').hidden=false;el('tlsPanel').hidden=false;
+ el('checkHost').onclick=async()=>{const view=el('tlsResult');view.hidden=false;
+ if(!el('authorized').checked){view.textContent='Confirm authorization for this hostname.';return}
+ el('checkHost').disabled=true;view.textContent='Checking domain…';
+ try{const response=await fetch('/v1/domain-assessments',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+el('writeKey').value,'Content-Type':'application/json'},body:JSON.stringify({hostname:el('hostname').value.trim(),authorized:true})});const result=await response.json();view.textContent=response.ok?JSON.stringify(result,null,2):result.error}
+ catch{view.textContent='The local service could not complete the request.'}finally{el('checkHost').disabled=false}};
+
+ async function get(path){const response=await fetch(path,{headers:{Authorization:'Bearer '+el('key').value},redirect:'error',cache:'no-store'});if(!response.ok)throw Error('Workspace request failed ('+response.status+').');return response.json()}
+ function options(id,list){const select=el(id);select.replaceChildren();for(const [value,label] of list){const opt=item(select,'option',label);opt.value=value}select.hidden=!list.length}
+ async function revision(){if(el('revisions').value)load(await get('/v1/scans/'+el('revisions').value),el('repo').value+' · '+el('revisions').selectedOptions[0].textContent)}
+ async function history(){const list=await get('/v1/repositories/'+encodeURIComponent(el('repo').value)+'/history');options('revisions',list.map(s=>[s.id,s.revision]));await revision()}
+ function run(action){return async()=>{try{el('apiStatus').textContent='';await action()}catch(e){el('apiStatus').textContent=e.message}}}
+ el('connect').onclick=run(async()=>{const repos=await get('/v1/repositories');options('repo',repos.map(s=>[s.repository,s.repository]));if(repos.length)await history();else el('apiStatus').textContent='No scans in this workspace yet.'});
+ el('repo').onchange=run(history);el('revisions').onchange=run(revision);
+}
+const initial=JSON.parse(el('initial').textContent);if(initial)load(initial,'Embedded repository scan');else render();
+const context=JSON.parse(el('context').textContent);
+if(context){el('history').hidden=false;el('status').textContent=context.repository;el('checked').textContent='Last checked '+new Date(context.observed).toLocaleString();
+for(const scan of context.history)item(el('timeline'),'li',new Date(scan.recorded_at).toLocaleString()+' · '+scan.observations+' observations');
+if(context.reviews?.length){el('reviews').hidden=false;for(const f of context.reviews)item(el('reviewItems'),'li',f.algorithm+' · '+f.file+':'+f.line+' · '+f.policy.guidance)}
+if(context.changes)el('delta').textContent=context.changes.added.length+' added · '+context.changes.removed.length+' removed since previous scan';}
+
+</script></html>

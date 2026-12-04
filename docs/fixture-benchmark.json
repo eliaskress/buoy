@@ -1,0 +1,18 @@
+{
+  "scope": "Authored regression fixtures",
+  "files": 16,
+  "expectedObservations": 9,
+  "truePositives": 9,
+  "falsePositives": 0,
+  "falseNegatives": 0,
+  "precision": 1,
+  "recall": 1,
+  "negativeFileFalsePositiveRate": 0,
+  "coverage": {
+    "analyzed": 16,
+    "unsupported": 0,
+    "excluded": 0,
+    "skipped": []
+  },
+  "durationMs": 286
+}

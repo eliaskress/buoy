@@ -1,0 +1,214 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { analyze } from "../src/analyze.mjs";
+import { scan, diff } from "../src/inventory.mjs";
+
+test("scoped imports and requires identify real call sites, excluding shadowed names and comments", () => {
+  const source = `import { createHash as h } from 'node:crypto';
+    import * as c from 'crypto';
+    const { createHmac: sign } = require('node:crypto');
+    h('sha256'); c.createSign('RSA-SHA256'); sign('sha512', 'private');
+    function shadow(h) { h('sha1') }
+    // h('md5')
+    console.log("c.createHash('md5')");`;
+  assert.deepEqual(
+    analyze("sample.ts", source).map((f) => f.algorithm),
+    ["sha256", "rsa-sha256", "sha512"],
+  );
+});
+test("unrecognized and dynamic arguments do not leak into evidence", () => {
+  const results = analyze(
+    "sample.js",
+    "import c from 'crypto'; c.createHash(secret); c.createCipheriv('private', key, iv)",
+  );
+  assert.equal(results.length, 2);
+  assert.ok(results.every((f) => f.algorithm === null));
+  assert.ok(!JSON.stringify(results).includes("private"));
+});
+test("baseline tolerates line shifts and reports added and removed observations", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "buoy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "index.js");
+  const source = "import c from 'crypto'; c.createHash('sha256');";
+  writeFileSync(path, source);
+  symlinkSync(path, join(dir, "link.js"));
+  const baseline = scan(dir);
+  writeFileSync(path, "\n" + source);
+  assert.deepEqual(diff(baseline, scan(dir)), { added: [], removed: [] });
+  writeFileSync(path, source.replace("sha256", "sha512"));
+  const changes = diff(baseline, scan(dir));
+  assert.equal(changes.added[0].algorithm, "sha512");
+  assert.equal(changes.removed[0].algorithm, "sha256");
+  writeFileSync(path, "import {");
+  assert.throws(() => diff(baseline, scan(dir)), /skipped/);
+});
+test("Python parser distinguishes hashlib and hmac calls from prose and unrelated methods", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "buoy-python-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(
+    join(dir, "example.py"),
+    [
+      "import hashlib as h",
+      "from hmac import new as mac",
+      "h.sha256(data)",
+      'mac(key, data, digestmod="sha512")',
+      "# h.md5()",
+      "user.sha256()",
+      "h.new(choice)",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    scan(dir).findings.map((f) => f.algorithm),
+    ["sha256", "sha512", null],
+  );
+});
+test("Go import aliases, raw strings, unrelated selectors and shadowing", async () => {
+  const { analyzeGo } = await import("../src/go.mjs");
+  const source =
+    'package app\nimport ( h "crypto/sha256"; "crypto/aes" )\nfunc f(){ h.Sum256(data); aes.NewCipher(key); other.Sum256(data); println(`h.Sum256(data)`) }';
+  assert.deepEqual(
+    analyzeGo("a.go", source).map((f) => f.algorithm),
+    ["sha256", "aes"],
+  );
+  assert.deepEqual(
+    analyzeGo("a.go", source + "\nfunc g(h other){ h.Sum256(nil) }").map(
+      (f) => f.algorithm,
+    ),
+    ["aes"],
+  );
+});
+test("exports check cryptographic assets against the bundled CycloneDX constraints", async () => {
+  const { cbom, assess } = await import("../src/exports.mjs");
+  const { validateCbom } = await import("../src/validate-cbom.mjs");
+  const findings = analyze(
+    "a.ts",
+    "import c from 'crypto'; c.createHash('sha1'); c.createHash(choice)",
+  );
+  const bom = cbom({ findings });
+  assert.equal(validateCbom(bom).components.length, 2);
+  assert.equal(assess({ findings })[0].policy.status, "manual review");
+  bom.components[0].type = "made-up";
+  assert.throws(() => validateCbom(bom), /validation failed/);
+});
+test("requirements and package metadata are capabilities only", async () => {
+  const { dependencies } = await import("../src/manifests.mjs");
+  assert.deepEqual(
+    dependencies("requirements.txt", "PyJWT==1.0\n# cryptography\n").map(
+      (f) => f.library,
+    ),
+    ["pyjwt"],
+  );
+  const f = dependencies(
+    "package.json",
+    '{"dependencies":{"jose":"*","other":"*"}}',
+  )[0];
+  assert.equal(f.algorithm, null);
+  assert.equal(f.evidence, "dependency declared");
+});
+test("nested ignore rules and explicit project exclusions", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "buoy-ignore-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, ".gitignore"), "private.js\n");
+  writeFileSync(join(dir, ".buoyignore"), "other.js\n");
+  for (const name of ["private.js", "other.js", "kept.js"])
+    writeFileSync(
+      join(dir, name),
+      "import c from 'crypto';c.createHash('sha1')",
+    );
+  assert.deepEqual(
+    scan(dir).findings.map((f) => f.file),
+    ["kept.js"],
+  );
+});
+test("Web Crypto, JOSE, forge, CryptoJS and JWT call evidence", () => {
+  const code = `import jwt from 'jsonwebtoken'; import * as jose from 'jose';
+ import forge from 'node-forge'; import CryptoJS from 'crypto-js';
+ const algo='SHA-256'; crypto.subtle.digest(algo, data);
+ jwt.sign(payload,key,{algorithm:'RS256'}); jose.generateKeyPair('ES256');
+ forge.md.sha256.create();CryptoJS.SHA512(data);
+ function misleading(crypto){crypto.subtle.digest('SHA-1',data)}`;
+  assert.deepEqual(
+    analyze("a.ts", code).map((f) => f.algorithm),
+    ["sha-256", "rs256", "es256", "sha256", "sha512"],
+  );
+});
+test("config records explicit protocols and omits private PEM material and disabled flags", async () => {
+  const { configuration } = await import("../src/configuration.mjs");
+  const result = configuration(
+    "ssl.conf",
+    "ssl_protocols TLSv1.2 TLSv1.3;\nSSLProtocol -TLSv1 +TLSv1.2\n# ssl_protocols TLSv1;",
+  );
+  assert.deepEqual(
+    result.map((f) => f.algorithm),
+    ["TLSv1.2", "TLSv1.3", "TLSv1.2"],
+  );
+  assert.deepEqual(
+    configuration(
+      "server.pem",
+      "-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----",
+    ),
+    [],
+  );
+});
+test("Python cryptography objects, JWT parameters and TLS contexts are differentiated", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "buoy-libs-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(
+    join(root, "app.py"),
+    [
+      "from cryptography.hazmat.primitives import hashes",
+      "from Crypto.Cipher import AES",
+      "import jwt",
+      "import ssl",
+      "hashes.SHA384()",
+      "AES.new(key,mode)",
+      'jwt.encode(data,key,algorithm="RS256")',
+      "ssl.create_default_context()",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    scan(root).findings.map((f) => f.algorithm),
+    ["sha384", "aes", "rs256", null],
+  );
+});
+test("offline browser parser and CLI agree on findings and fingerprints", async (t) => {
+  const { browserBundle } = await import("../src/browser-build.mjs");
+  const { runInNewContext } = await import("node:vm");
+  const box = { TextEncoder, crypto: globalThis.crypto };
+  runInNewContext(browserBundle(), box);
+  const root = mkdtempSync(join(tmpdir(), "buoy-browser-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source =
+    "import c from 'crypto'; c.createHash('sha256'); c.createHash(userInput);";
+  writeFileSync(join(root, "index.js"), source);
+  const result = await box.scanBuoyFiles([new File([source], "index.js")]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), scan(root));
+});
+test("lockfiles report dependency evidence independently of source usage", async () => {
+  const { dependencies } = await import("../src/manifests.mjs");
+  const cases = [
+    [
+      "package-lock.json",
+      '{"packages":{"node_modules/jose":{"version":"6"}}}',
+      "jose",
+    ],
+    ["pnpm-lock.yaml", "packages:\n  jose@6.0.0:\n    resolution: {}", "jose"],
+    ["yarn.lock", 'jsonwebtoken@^9:\n  version "9.0"', "jsonwebtoken"],
+    ["Pipfile.lock", '{"default":{"pyjwt":{"version":"==2"}}}', "pyjwt"],
+    ["uv.lock", '[[package]]\nname = "pyjwt"\n', "pyjwt"],
+    ["poetry.lock", '[[package]]\nname = "cryptography"\n', "cryptography"],
+    ["go.sum", "golang.org/x/crypto v0.1.0 h1:fixture", "golang.org/x/crypto"],
+  ];
+  for (const [name, text, lib] of cases) {
+    const rows = dependencies(name, text);
+    assert.deepEqual(
+      rows.map((r) => r.library),
+      [lib],
+    );
+    assert.equal(rows[0].algorithm, null);
+    assert.equal(rows[0].evidence, "dependency in lockfile");
+  }
+});

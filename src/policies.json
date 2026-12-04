@@ -1,0 +1,35 @@
+[
+  {
+    "id": "collision-resistant-digest-review",
+    "version": "1.0",
+    "algorithms": ["md5", "sha1", "sha-1"],
+    "purposes": ["digest"],
+    "status": "manual review",
+    "guidance": "Determine whether this digest is used for collision resistance. Review that requirement with the owner before selecting a replacement.",
+    "references": [
+      "https://www.rfc-editor.org/rfc/rfc6151",
+      "https://www.nist.gov/news-events/news/2022/12/nist-retires-sha-1-cryptographic-algorithm"
+    ]
+  },
+  {
+    "id": "pqc-readiness",
+    "version": "1.0",
+    "algorithms": [
+      "rs256",
+      "es256",
+      "ps256",
+      "eddsa",
+      "rsa",
+      "rsa-pss",
+      "rsa-sha256",
+      "ec",
+      "ed25519",
+      "ed448",
+      "x25519",
+      "x448"
+    ],
+    "status": "migration candidate",
+    "guidance": "Identify the protocol, counterparties and compatibility requirements for this public-key operation. Track migration separately from present-day vulnerability triage.",
+    "references": ["https://www.nist.gov/pqc"]
+  }
+]
