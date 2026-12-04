@@ -25,7 +25,7 @@ async function handle(req, db, env, send) {
       key: env.BUOY_STRIPE_KEY,
       secret: env.BUOY_STRIPE_WEBHOOK_SECRET,
       price: env.BUOY_STRIPE_PRICE,
-      returnUrl: origin.href,
+      returnUrl: env.BUOY_STRIPE_MODE === "live" ? "https://bluejetty.ai/buoy/workspace.html" : origin.href,
     },
     send,
   );
