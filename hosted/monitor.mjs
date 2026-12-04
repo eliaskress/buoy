@@ -64,17 +64,22 @@ export async function ingest(db, key, data, entitlement) {
   if (!(await entitlement(monitor.workspace)))
     throw new RequestError(402, "Monitoring subscription required.");
   const { run, attempt, revision, version, status } = data;
-  if (
+  const deployment = data.kind === "deployment";
+  if (typeof revision !== "string" || !/^[a-f0-9]{40}$/.test(revision))
+    throw new RequestError(422, "Full commit SHA required.");
+  if (deployment && (data.environment !== "production" || status !== "success"))
+    throw new RequestError(422, "Successful production deployment required.");
+  if ((!deployment && data.kind !== undefined && data.kind !== "scan") ||
+      (!deployment && (
     !Number.isSafeInteger(run) ||
     run < 1 ||
     !Number.isSafeInteger(attempt) ||
     attempt < 1 ||
     attempt > 2147483647 ||
-    !/^[a-f0-9]{40}$/.test(revision) ||
     typeof version !== "string" ||
     !/^\d+\.\d+\.\d+$/.test(version) ||
     !["success", "failed"].includes(status)
-  )
+  )))
     throw new RequestError(422, "Invalid scan metadata.");
   return db.transaction(async (tx) => {
     const row = (
@@ -83,11 +88,16 @@ export async function ingest(db, key, data, entitlement) {
       ])
     ).rows[0];
     if (!row) throw new RequestError(403, "Repository access denied.");
-    if (
-      run < Number(row.run) ||
-      (run === Number(row.run) && attempt <= row.attempt)
-    )
-      return { replayed: true };
+    if (deployment) {
+      const result = await tx.query(
+        `INSERT INTO monitor_coverage(monitor,revision,deployed) VALUES($1,$2,now())
+         ON CONFLICT(monitor,revision) DO UPDATE SET deployed=coalesce(monitor_coverage.deployed,excluded.deployed)
+         RETURNING scanned IS NOT NULL AS covered`, [row.id,revision]);
+      return { revision, covered: result.rows[0].covered };
+    }
+    const replay = run === Number(row.run) && attempt === row.attempt;
+    const older = run < Number(row.run) || (run === Number(row.run) && attempt < row.attempt);
+    if (replay || (older && status === "failed")) return { replayed: true };
     const event = run + "/" + attempt;
     const label = row.repo + " at " + revision + " · Buoy " + version;
     if (status === "failed") {
@@ -118,6 +128,12 @@ export async function ingest(db, key, data, entitlement) {
       revision + "@" + version,
       data.inventory,
     );
+    await tx.query(
+      `INSERT INTO monitor_coverage(monitor,revision,scanned) VALUES($1,$2,now())
+       ON CONFLICT(monitor,revision) DO UPDATE SET scanned=excluded.scanned`, [row.id,revision]);
+    await tx.query("DELETE FROM monitor_mail WHERE monitor=$1 AND event=$2 AND sent IS NULL",
+      [row.id, "deployment/" + revision]);
+    if (older) return { historical: true };
     const fresh = data.inventory.findings;
     if (old) {
       const oldIds = new Set(old.findings.map((f) => f.id)),
@@ -164,6 +180,16 @@ export async function ingest(db, key, data, entitlement) {
 
 export async function markOverdue(db) {
   await db.transaction(async (tx) => {
+    const pending = (await tx.query(
+      `SELECT d.monitor,d.revision,m.repo FROM monitor_coverage d JOIN monitors m ON m.id=d.monitor
+       WHERE d.deployed <= now()-interval '15 minutes' AND d.scanned IS NULL AND d.alerted IS NULL
+       ORDER BY d.deployed LIMIT 100 FOR UPDATE OF d SKIP LOCKED`)).rows;
+    for (const item of pending) {
+      await enqueue(tx, item.monitor, "deployment/" + item.revision,
+        item.repo + " deployed " + item.revision + " to production. Buoy had no successful scan for this commit after 15 minutes. Run the monitoring workflow on this exact commit.");
+      await tx.query("UPDATE monitor_coverage SET alerted=now() WHERE monitor=$1 AND revision=$2",
+        [item.monitor,item.revision]);
+    }
     const rows = (
       await tx.query(
         "SELECT id,repo,due FROM monitors WHERE due<now() AND state<>'overdue' FOR UPDATE SKIP LOCKED LIMIT 100",
