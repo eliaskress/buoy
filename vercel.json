@@ -49,7 +49,17 @@
       "permanent": true
     }
   ],
-  "rewrites": [{ "source": "/v1/:path*", "destination": "/api/buoy" }],
-  "crons": [{ "path": "/v1/monitor/deliver", "schedule": "*/15 * * * *" }]
+  "rewrites": [
+    {
+      "source": "/v1/:path*",
+      "destination": "/api/buoy"
+    }
+  ],
+  "schedules": {
+    "monitor-delivery": {
+      "path": "/v1/monitor/deliver",
+      "schedule": "*/5 * * * *",
+      "requestMethod": "GET"
+    }
+  }
 }
-
