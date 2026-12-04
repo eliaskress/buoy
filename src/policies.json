@@ -31,5 +31,14 @@
     "status": "migration candidate",
     "guidance": "Identify the protocol, counterparties and compatibility requirements for this public-key operation. Track migration separately from present-day vulnerability triage.",
     "references": ["https://www.nist.gov/pqc"]
+  },
+  {
+    "id": "minimum-tls-version",
+    "version": "1.0",
+    "algorithms": ["TLSv1", "TLSv1.1"],
+    "purposes": ["configured TLS protocol"],
+    "status": "policy violation",
+    "guidance": "Remove the explicitly enabled legacy protocol from this configuration and verify client compatibility and the deployed handshake.",
+    "references": ["https://www.rfc-editor.org/rfc/rfc8996.html"]
   }
 ]

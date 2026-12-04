@@ -10,6 +10,7 @@ export async function database(directory) {
     CREATE TABLE IF NOT EXISTS reports (id uuid PRIMARY KEY, workspace uuid REFERENCES workspaces,
       repository text NOT NULL, revision text NOT NULL, recorded_at timestamptz NOT NULL DEFAULT now(),
       checksum text NOT NULL, inventory jsonb NOT NULL, UNIQUE(workspace,repository,revision));
+    CREATE TABLE IF NOT EXISTS cbom_imports (id uuid PRIMARY KEY, workspace uuid REFERENCES workspaces, content_hash text NOT NULL, imported_at timestamptz DEFAULT now(), components jsonb NOT NULL, UNIQUE(workspace,content_hash));
     CREATE TABLE IF NOT EXISTS customers (workspace uuid PRIMARY KEY REFERENCES workspaces, customer text UNIQUE NOT NULL);
     CREATE TABLE IF NOT EXISTS billing_events (id text PRIMARY KEY, kind text NOT NULL, received_at timestamptz NOT NULL);
     CREATE TABLE IF NOT EXISTS assessments (id uuid PRIMARY KEY, workspace uuid REFERENCES workspaces, observation jsonb NOT NULL);

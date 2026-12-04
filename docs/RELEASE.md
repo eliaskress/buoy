@@ -3,7 +3,7 @@
 | Acceptance area | Local evidence | Remaining release work |
 | --- | --- | --- |
 | Repository scanner | JS/TS, Python and Go positive and negative fixtures. Manifest evidence, offline run, line-stable diff and skip handling. | Wider library/configuration coverage, cross-file analysis, additional lockfile variants, incremental scan cache and independent labeled corpus. |
-| Reports | JSON, SARIF, CycloneDX 1.6 validation, source-aware policy review, searchable HTML with baseline comparison. | Customer policy packs, exception management, CBOM import and expanded SARIF validation. |
+| Reports | JSON, SARIF, CycloneDX 1.6 validation, CBOM metadata import and round-trip, source-aware policy review, searchable HTML with baseline comparison. | Customer policy packs, exception management, broader CBOM import coverage and expanded SARIF validation. |
 | Monitoring | Running file-based monitor, atomic reports, PostgreSQL history and restart persistence. | Hosted notifications, assignment and migration workflow. |
 | Workspace service | Scoped keys, workspace isolation, immutable revisions, replay checks, authenticated sync and retrieval. | Hosted identity onboarding, operational hardening and externally verified deployment. |
 | Domain assessment | Allowlist, DNS pinning, certificate checks, time budget, rate limits and negative destination tests. | Authorized network handshake test on a public endpoint and deployment-level controls. |

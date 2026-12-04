@@ -212,3 +212,30 @@ test("lockfiles report dependency evidence independently of source usage", async
     assert.equal(rows[0].evidence, "dependency in lockfile");
   }
 });
+test("CLI output, configured policy failure and rescoring", async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  const root = mkdtempSync(join(tmpdir(), "buoy-policy-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  writeFileSync(join(root, "ssl.conf"), "ssl_protocols TLSv1 TLSv1.3;");
+  const path = join(root, "inventory.json");
+  const cli = new URL("../src/cli.mjs", import.meta.url).pathname;
+  const result = spawnSync(process.execPath, [
+    cli,
+    "scan",
+    root,
+    "--format",
+    "json",
+    "--output",
+    path,
+    "--policy",
+    "minimum-tls-version",
+    "--fail-on",
+    "policy-violation",
+  ]);
+  assert.equal(result.status, 1);
+  const rescored = spawnSync(process.execPath, [cli, "rescore", path], {
+    encoding: "utf8",
+  });
+  assert.equal(rescored.status, 0);
+  assert.equal(JSON.parse(rescored.stdout)[0].algorithm, "TLSv1");
+});

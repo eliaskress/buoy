@@ -35,6 +35,15 @@ function route(method, path, summary, body) {
   paths[path] ??= {};
   paths[path][method] = operation;
 }
+route("post", "/v1/cboms", "Import a CycloneDX 1.6 inventory", {
+  type: "object",
+  required: ["bomFormat", "specVersion", "components"],
+});
+route(
+  "get",
+  "/v1/cboms/{id}",
+  "Retrieve imported component metadata and content hash",
+);
 for (const kind of ["scans", "inventories"]) {
   route(
     "post",

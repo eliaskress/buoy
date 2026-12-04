@@ -176,3 +176,33 @@ test("sandbox billing role boundaries and signature verification", async (t) => 
     1,
   );
 });
+test("CBOM round-trip retains imported evidence independently of static observations", async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  const org = await createWorkspace(db, "CBOM"),
+    other = await createWorkspace(db, "Other");
+  const { cbom } = await import("../src/exports.mjs");
+  const bom = cbom({
+    findings: [{ library: "hashlib", algorithm: "sha256", purpose: "digest" }],
+  });
+  const dispatch = api(db);
+  const req = (key, path, body) =>
+    dispatch(
+      new Request("http://localhost" + path, {
+        method: body ? "POST" : "GET",
+        headers: { authorization: "Bearer " + key },
+        body: body && JSON.stringify(body),
+      }),
+    );
+  const result = await req(org.keys.write, "/v1/cboms", bom);
+  assert.equal(result.status, 201);
+  const { id } = await result.json();
+  assert.equal(
+    (await (await req(org.keys.write, "/v1/cboms", bom)).json()).id,
+    id,
+  );
+  assert.equal((await req(other.keys.read, "/v1/cboms/" + id)).status, 404);
+  const imported = await (await req(org.keys.read, "/v1/cboms/" + id)).json();
+  assert.equal(imported.components.length, 2);
+  assert.deepEqual(await (await req(org.keys.read, "/v1/findings")).json(), []);
+});

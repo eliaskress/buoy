@@ -10,6 +10,70 @@
     }
   ],
   "paths": {
+    "/v1/cboms": {
+      "post": {
+        "summary": "Import a CycloneDX 1.6 inventory",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          },
+          "403": {
+            "description": "Insufficient scope"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "bomFormat",
+                  "specVersion",
+                  "components"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cboms/{id}": {
+      "get": {
+        "summary": "Retrieve imported component metadata and content hash",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          },
+          "403": {
+            "description": "Insufficient scope"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
     "/v1/scans": {
       "post": {
         "summary": "Record a complete inventory for a repository revision",

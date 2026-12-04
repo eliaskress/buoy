@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { saveSession, clearSession } from "./session.mjs";
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { assess, cbom } from "./exports.mjs";
+import { assess, cbom, policies } from "./exports.mjs";
 import { scan, diff } from "./inventory.mjs";
 
 try {
@@ -11,19 +13,40 @@ try {
   } = parseArgs({
     allowPositionals: true,
     options: {
+      output: { type: "string" },
+      policy: { type: "string" },
+      "fail-on": { type: "string" },
+      "upload-findings": { type: "boolean" },
       once: { type: "boolean" },
       format: { type: "string", default: "text" },
       "fail-on-additions": { type: "boolean" },
     },
   });
-  if (command === "version")
+  if (command === "auth" && args.length === 1) {
+    if (args[0] === "login") {
+      const key =
+        process.env.BUOY_WRITE_KEY ??
+        (!process.stdin.isTTY ? readFileSync(0, "utf8").trim() : null);
+      saveSession(
+        key,
+        new URL(process.env.BUOY_API_URL ?? "http://127.0.0.1:4173").origin,
+      );
+      console.log("Workspace key saved.");
+    } else if (args[0] === "logout") {
+      clearSession();
+      console.log("Local session cleared.");
+    } else throw Error("Choose auth login or auth logout.");
+  } else if (command === "rescore" && args.length === 1) {
+    const report = JSON.parse(readFileSync(args[0], "utf8"));
+    console.log(JSON.stringify(assess(report), null, 2));
+  } else if (command === "version")
     console.log(
       JSON.parse(readFileSync(new URL("../package.json", import.meta.url)))
         .version,
     );
   else if (!command || command === "help")
     console.log(
-      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--format text|json|sarif|html|cbom|policy]\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy version",
+      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--format text|json|sarif|html|cbom|policy]\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy rescore inventory.json\nbuoy version",
     );
   else if (command === "sync" && args.length === 3) {
     const { sync } = await import("./sync.mjs");
@@ -37,39 +60,62 @@ try {
     ["json", "sarif", "text", "html", "cbom", "policy"].includes(values.format)
   ) {
     const report = scan(args[0] ?? ".");
+    const selected = values.policy
+      ? policies.filter((p) => p.id === values.policy)
+      : policies;
+    if (!selected.length) throw Error("Unknown policy.");
+    if (values["fail-on"] && values["fail-on"] !== "policy-violation")
+      throw Error("Unknown failure condition.");
+    const reviews = assess(report, selected);
+    if (values.policy) report.policyResults = reviews;
+    if (values["upload-findings"]) {
+      if (!process.env.BUOY_REPOSITORY || !process.env.BUOY_REVISION)
+        throw Error("Set BUOY_REPOSITORY and BUOY_REVISION for upload.");
+      const { sync } = await import("./sync.mjs");
+      await sync(
+        args[0] ?? ".",
+        process.env.BUOY_REPOSITORY,
+        process.env.BUOY_REVISION,
+        process.env,
+        fetch,
+        report,
+      );
+    }
+    const lines = [];
+    const output = (...parts) =>
+      values.output ? lines.push(parts.join(" ")) : console.log(...parts);
+
     if (values.format === "cbom") {
       const { validateCbom } = await import("./validate-cbom.mjs");
-      console.log(JSON.stringify(validateCbom(cbom(report)), null, 2));
+      output(JSON.stringify(validateCbom(cbom(report)), null, 2));
     } else if (values.format === "policy")
-      console.log(JSON.stringify(assess(report), null, 2));
+      output(JSON.stringify(reviews, null, 2));
     else if (values.format === "html") {
       const page = readFileSync(
         new URL("../web/index.html", import.meta.url),
         "utf8",
       );
       const data = JSON.stringify(report).replaceAll("<", "\\u003c");
-      console.log(
-        page.replace('id="initial">null', () => 'id="initial">' + data),
-      );
+      output(page.replace('id="initial">null', () => 'id="initial">' + data));
     } else if (values.format === "text") {
-      console.log(
+      output(
         report.coverage.analyzed +
           " source files analyzed · " +
           report.findings.length +
           " observations",
       );
       for (const f of report.findings)
-        console.log(
+        output(
           JSON.stringify(f.file) + ":" + f.line,
           f.method,
           f.algorithm ?? "(unresolved)",
         );
-      console.log("Coverage", JSON.stringify(report.coverage));
+      output("Coverage", JSON.stringify(report.coverage));
     } else if (values.format === "json")
-      console.log(JSON.stringify(report, null, 2));
+      output(JSON.stringify(report, null, 2));
     else {
       const results = report.findings.map((f) => ({
-        ruleId: "node-crypto-usage",
+        ruleId: "cryptographic-inventory",
         level: "note",
         message: {
           text: f.method + " · " + (f.algorithm ?? "unresolved algorithm"),
@@ -86,7 +132,7 @@ try {
           },
         ],
       }));
-      console.log(
+      output(
         JSON.stringify(
           {
             version: "2.1.0",
@@ -103,6 +149,19 @@ try {
         ),
       );
     }
+    if (values.output) {
+      const temporary = values.output + "." + randomUUID() + ".tmp";
+      writeFileSync(temporary, lines.join("\n") + "\n", {
+        flag: "wx",
+        mode: 0o600,
+      });
+      renameSync(temporary, values.output);
+    }
+    if (
+      values["fail-on"] &&
+      reviews.some((r) => r.policy.status === "policy violation")
+    )
+      process.exitCode = 1;
     if (report.coverage.skipped.length) process.exitCode = 2;
   } else if (command === "diff" && args.length === 2) {
     const changes = diff(

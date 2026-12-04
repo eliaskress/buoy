@@ -35,3 +35,5 @@ Build with `docker build -t buoy-local .`. Create a data volume using `docker vo
 ## Portable dashboard
 
 Run `node scripts/portable-dashboard.mjs /path/to/repository Buoy.html` to build one self-contained browser application with the selected inventory and the JavaScript/TypeScript parser embedded. The report contains repository paths. The operator controls who receives it. Selected source files are analyzed on the device. For full-directory JS/TS, Python, Go, manifest and configuration coverage, use the CLI.
+
+A write credential can be stored locally with `buoy auth login` using BUOY_WRITE_KEY or a key supplied through standard input. The saved key is bound to BUOY_API_URL. `buoy auth logout` clears the local session. Explicit `buoy scan . --upload-findings` requires BUOY_REPOSITORY and BUOY_REVISION. Sync accepts only complete inventories.

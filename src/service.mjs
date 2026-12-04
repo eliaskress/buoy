@@ -144,6 +144,13 @@ export function api(
           active--;
         }
       }
+      if (path === "/v1/cboms" && request.method === "POST") {
+        if (user.scope !== "write")
+          return json({ error: "Write key required." }, 403);
+        const { importCbom } = await import("./cbom-import.mjs");
+        const data = await request.json().catch(() => null);
+        return json(await importCbom(db, user.workspace, data), 201);
+      }
       if (request.method !== "GET")
         return json({ error: "Unsupported method." }, 405);
       if (path === "/v1/policies") return json(policies);
@@ -160,6 +167,16 @@ export function api(
         return row
           ? json(row.observation)
           : json({ error: "Resource not found." }, 404);
+      }
+      const cbomId = path.match(/^\/v1\/cboms\/([a-f0-9-]{36})$/);
+      if (cbomId) {
+        const row = (
+          await db.query(
+            "SELECT id,content_hash,imported_at,components FROM cbom_imports WHERE workspace=$1 AND id::text=$2",
+            [user.workspace, cbomId[1]],
+          )
+        ).rows[0];
+        return row ? json(row) : json({ error: "CBOM import not found." }, 404);
       }
       const offset = Number(url.searchParams.get("offset") ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0)

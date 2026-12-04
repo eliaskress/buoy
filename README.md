@@ -41,6 +41,8 @@ BUOY_CREDENTIAL_FILE=.buoy/WORKSPACE-ID.json node src/cli.mjs sync /path/to/repo
 
 The API stores immutable revisions, scopes reads to the workspace, and accepts exact retries. The local monitor keeps its own PostgreSQL directory. Keep one process per data directory. Back up the whole directory after a clean shutdown. The serving process binds loopback. The HTTP API and dashboard share an origin. See [OpenAPI](web/openapi.json) and [operations](docs/OPERATIONS.md).
 
+Pass `--output inventory.json` to save a scan atomically. `--policy minimum-tls-version --fail-on policy-violation` makes explicitly configured TLS 1.0 or 1.1 fail the CI policy. Use `rescore inventory.json` to apply the bundled policies to a saved scan. The HTTP API accepts CycloneDX CBOM imports at `POST /v1/cboms` and returns imported component metadata at `GET /v1/cboms/{id}`.
+
 ### CI
 
 The composite action in `action.yml` scans the checkout, exposes the normalized inventory file path as an output, and optionally compares a supplied baseline. Use Node 22+ and Python 3 on the runner. Pin the Buoy action to the reviewed commit when consuming it from another repository. The workflow in this repository runs the tests and invokes the action.

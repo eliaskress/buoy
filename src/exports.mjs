@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 export const policies = JSON.parse(
   readFileSync(new URL("./policies.json", import.meta.url)),
 );
-export function assess(report) {
+export function assess(report, selected = policies) {
   return report.findings.flatMap((f) =>
-    policies
+    selected
       .filter(
         (p) =>
           p.algorithms.includes(f.algorithm) &&
