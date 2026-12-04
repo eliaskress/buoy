@@ -50,6 +50,10 @@ export async function migrate(db) {
       revision text NOT NULL, scanned timestamptz, deployed timestamptz, alerted timestamptz,
       PRIMARY KEY(monitor, revision)
     );
+    CREATE TABLE IF NOT EXISTS monitor_advisory_settings (
+      monitor uuid PRIMARY KEY REFERENCES monitors ON DELETE CASCADE, baseline uuid,
+      catalog text, matches jsonb NOT NULL DEFAULT '[]'::jsonb
+    );
     CREATE INDEX IF NOT EXISTS monitor_coverage_pending ON monitor_coverage(deployed)
       WHERE scanned IS NULL AND alerted IS NULL;
     INSERT INTO monitor_coverage(monitor,revision,scanned)
