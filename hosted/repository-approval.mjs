@@ -26,7 +26,7 @@ export async function preview(db, workspace, input, payments, price) {
     const extra = await quantity(tx, workspace, input.repository);
     const quote = await payments.quoteRepository(tx, workspace, price, extra, Math.floor(Date.now()/1000));
     const id = randomUUID();
-    await tx.query("INSERT INTO repository_approvals(id,workspace,repo,recipient,quote) VALUES($1,$2,$3,$4,$5::jsonb)",
+    await tx.query("INSERT INTO repository_approvals(id,workspace,repo,recipient,quote) VALUES($1,$2,$3,$4,$5::text::jsonb)",
       [id, workspace, input.repository, input.recipient, JSON.stringify(quote)]);
     const count = cloudPlan.includedRepositories + extra;
     return { id, current: monthlyQuote(count-1).totalCents, revised: monthlyQuote(count).totalCents, due: quote.due };
@@ -36,8 +36,9 @@ export async function approve(db, workspace, id, payments, price) {
   if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) throw new RequestError(422, "Invalid approval.");
   const approval = await db.transaction(async tx => {
     await lockWorkspace(tx, workspace);
-    const row = (await tx.query("SELECT * FROM repository_approvals WHERE id=$1 AND workspace=$2", [id, workspace])).rows[0];
+    const row = (await tx.query("SELECT *, CASE WHEN jsonb_typeof(quote)='string' THEN (quote #>> '{}')::jsonb ELSE quote END AS approved_quote FROM repository_approvals WHERE id=$1 AND workspace=$2", [id, workspace])).rows[0];
     if (!row || row.state === "complete") throw new RequestError(409, "Refresh the workspace to see the current repository status.");
+    row.quote = row.approved_quote;
     const age = Date.now()/1000 - row.quote.timestamp;
     if (row.state === "pending") {
       if (age > 82800) throw new RequestError(409, "Contact support to reconcile the pending invoice.");

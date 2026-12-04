@@ -32,6 +32,12 @@ function run(fn) {
 }
 let needsApproval = false;
 let pendingApproval;
+const submitButton = el("enroll").querySelector("button");
+function clearApproval() {
+  pendingApproval = undefined;
+  submitButton.textContent = "Generate repository key";
+}
+el("enroll").addEventListener("input", () => { clearApproval(); message(""); });
 async function refresh() {
   const [billing, rows] = await Promise.all([
     api("billing/status"),
@@ -121,12 +127,14 @@ el("enroll").onsubmit = run(async () => {
     if (pendingApproval?.fingerprint !== fingerprint) {
       const quote = await api("monitor/quote", "POST", enrollment);
       const usd = cents => (cents / 100).toLocaleString("en-US", {style:"currency", currency:"USD"});
-      if (!confirm("Add " + enrollment.repository + " for $3/month? Monthly bill changes from " +
-        usd(quote.current) + " to " + usd(quote.revised) + ". Due now: " + usd(quote.due) + ".")) return;
+      message("Add " + enrollment.repository + " for $3/month? Monthly bill changes from " +
+        usd(quote.current) + " to " + usd(quote.revised) + ". Due now: " + usd(quote.due) + ".");
       pendingApproval = {fingerprint, id: quote.id};
+      submitButton.textContent = "Approve charge and enroll repository";
+      return;
     }
     result = await api("monitor/approve", "POST", {id: pendingApproval.id});
-    pendingApproval = undefined;
+    clearApproval();
   } else result = await api("monitor", "POST", enrollment);
   const {key} = result;
   el("token").textContent = key;
