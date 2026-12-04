@@ -1,6 +1,6 @@
 import { reviewBaselines } from "../hosted/advisories.mjs";
 import { preview, approve, lockWorkspace, checkPending } from "../hosted/repository-approval.mjs";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { cloudPlan } from "../src/cloud-pricing.mjs";
 import { hostedDatabase } from "../hosted/db.mjs";
 import { enroll, ingest, markOverdue, rotate } from "../hosted/monitor.mjs";
@@ -133,7 +133,27 @@ async function handle(req, db, env, send) {
       failed ? 503 : 200,
     );
   }
-  const user = await identity(db, key);
+  let user;
+  if (env.VERCEL_ENV === "production" || env.BUOY_STRIPE_MODE === "live") {
+    const authorization = req.headers.get("authorization") || "";
+    if (!/^Buoy [A-Za-z0-9_-]{1,1024}\.[A-Za-z0-9_-]{43}$/.test(authorization))
+      return reply({ error: "Sign in to Blue Jetty to open your Buoy workspace." }, 401);
+    const verified = await send("https://bluejetty.ai/buoy/v1/identity/verify", {
+      method: "POST", headers: { authorization }, redirect: "error",
+      cache: "no-store", signal: AbortSignal.timeout(6000),
+    });
+    if (!verified.ok) return reply({}, verified.status === 401 ? 401 : 503);
+    const principal = await verified.json();
+    if (!principal.sub || typeof principal.sub !== "string" || principal.path !== path || principal.method !== req.method)
+      return reply({}, 403);
+    // Use a separate namespace from pilot workspaces and never trust a caller-supplied workspace ID.
+    const id = createHash("sha256").update("bluejetty-buoy-user-v1\0" + principal.sub).digest("hex").slice(0, 32);
+    const workspace = [id.slice(0,8),id.slice(8,12),id.slice(12,16),id.slice(16,20),id.slice(20)].join("-");
+    await db.query("INSERT INTO workspaces(id,name) VALUES ($1,'Blue Jetty account') ON CONFLICT(id) DO NOTHING", [workspace]);
+    user = { scope: "admin", workspace };
+  } else {
+    user = await identity(db, key);
+  }
   if (user?.scope !== "admin")
     return reply({ error: "Workspace administrator key required." }, 403);
   const expansion = ["test", "live"].includes(env.BUOY_STRIPE_MODE) &&
