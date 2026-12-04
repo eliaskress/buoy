@@ -95,3 +95,9 @@ For a repository enrolled in hosted monitoring, install [the scan workflow](exam
 Buoy checks that exact SHA against complete, successful monitoring scans for the enrolled repository. After a 15-minute grace period the delivery job queues an email to the repository’s configured recipient. The job runs every 15 minutes, so a healthy service normally sends the alert 15–30 minutes after receipt. A late matching scan clears the outstanding revision and cancels any email still queued. Duplicate receipts share one alert per repository and SHA within the configured history window. The administrator’s monitor listing includes the count of uncovered deployments and the most recent uncovered SHA.
 
 **Hosted rollout.** Run `node scripts/migrate-hosted.mjs` against the intended Buoy database before deploying the API and delivery job. The migration seeds coverage from each monitor’s current successful baseline. For an older deployed commit, submit a fresh monitoring scan to establish coverage. Verify with a sandbox deployment receipt before enabling the workflow for customers.
+
+### Evaluate detection and advisory matching
+
+Read the [coverage matrix](docs/COVERAGE.md), reproduce the [jshttp/etag inventory](examples/etag/inventory.json), and run `node src/cli.mjs advisories inventory.json` to see matched guidance and a proposed engineering task. The static site includes an account-free example at `evaluation.html`. Hosted repositories can opt into advisory matches in the workspace. The delivery worker checks the retained baseline when the reviewed catalog changes, even between scans.
+
+[License](LICENSE) · [Release history](https://github.com/eliaskress/buoy/commits/main/) · [Security reporting](SECURITY.md)

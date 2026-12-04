@@ -48,6 +48,9 @@ try {
     }
     console.log(`Buoy PR check: ${findings.length} key-validation regression(s).`);
     if (findings.length) process.exitCode = 1;
+  } else if (command === "advisories" && args.length === 1) {
+    const { matchAdvisories } = await import("./advisories.mjs");
+    console.log(JSON.stringify(matchAdvisories(JSON.parse(readFileSync(args[0],"utf8"))),null,2));
   } else if (command === "rescore" && args.length === 1) {
     const report = JSON.parse(readFileSync(args[0], "utf8"));
     console.log(JSON.stringify(assess(report), null, 2));
@@ -58,7 +61,7 @@ try {
     );
   else if (!command || command === "help")
     console.log(
-      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--format text|json|sarif|html|cbom|policy]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy rescore inventory.json\nbuoy version",
+      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--format text|json|sarif|html|cbom|policy]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy advisories inventory.json\nbuoy rescore inventory.json\nbuoy version",
     );
   else if (command === "sync" && args.length === 3) {
     const { sync } = await import("./sync.mjs");

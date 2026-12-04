@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "adapter": "buoy-static-v1",
+  "coverage": {
+    "analyzed": 10,
+    "unsupported": 3,
+    "excluded": 6,
+    "skipped": []
+  },
+  "findings": [
+    {
+      "id": "35bbce6f281e7595ab931ad2ca2acbf167c79bb757eaa0a01d22015a7130db32",
+      "file": "index.js",
+      "line": 46,
+      "library": "node:crypto",
+      "method": "createHash",
+      "purpose": "digest",
+      "algorithm": "sha1",
+      "evidence": "explicit static usage"
+    }
+  ]
+}

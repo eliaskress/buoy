@@ -84,7 +84,13 @@ async function refresh() {
       el("origin").textContent = location.origin;
       el("setup").hidden = false;
     });
-    item.append(rotate, button);
+    const advisory = document.createElement("button");
+    advisory.textContent = row.advisory_alerts ? "Turn off advisory emails" : "Email me when guidance matches this inventory";
+    advisory.onclick = run(async () => {
+      await api("monitor", "POST", { operation: "advisory-preference", id: row.id, advisoryAlerts: !row.advisory_alerts });
+      await refresh();
+    });
+    item.append(advisory, rotate, button);
     el("list").append(item);
   }
 }
