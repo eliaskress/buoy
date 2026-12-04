@@ -10,7 +10,7 @@ test "$(git branch --show-current)" = main
 test -z "$(git status --porcelain)"
 test "$(gh api user --jq .login)" = eliaskress
 mode=${1:-all}
-case "$mode" in all) npm whoami --registry="$registry" ;; --repo-only) ;; *) echo "Usage: release.sh [--repo-only]" >&2; exit 2 ;; esac
+case "$mode" in all) npm whoami --registry="$registry" ;; --repo-only|--resume-publish) ;; *) echo "Usage: release.sh [--repo-only|--resume-publish]" >&2; exit 2 ;; esac
 npm ci --ignore-scripts
 npm test
 tmp=$(mktemp -d)
@@ -55,14 +55,38 @@ test "$(git -C "$tmp/public-clone" rev-parse HEAD)" = "$sha"
   node -e 'const b=require(process.argv[1]);if(b.specVersion!=="1.6" || !b.components?.length)process.exit(1)' "$tmp/public-cbom.json"
 )
 if [[ "$mode" = "--repo-only" ]]; then exit 0; fi
-code=$(curl -sS -o "$tmp/metadata" -w '%{http_code}' "$registry/bjbuoy/$version")
-case "$code" in
-  404) npm publish "$archive" --registry="$registry" --access public --tag latest ;;
-  200) ;;
-  *) echo "Registry returned HTTP $code" >&2; exit 1 ;;
-esac
-test "$(npm view "bjbuoy@$version" dist.integrity --registry="$registry")" = "$integrity"
-test "$(npm view bjbuoy@latest dist.integrity --registry="$registry")" = "$integrity"
+if [[ "$mode" != "--resume-publish" ]]; then
+  code=$(curl -sS -o "$tmp/metadata" -w '%{http_code}' "$registry/bjbuoy/$version")
+  case "$code" in
+    404) npm publish "$archive" --registry="$registry" --access public --tag latest ;;
+    200) ;;
+    *) echo "Registry returned HTTP $code" >&2; exit 1 ;;
+  esac
+fi
+
+wait_for_registry() {
+  local ref=$1 code actual attempt
+  for ((attempt=1; attempt<=60; attempt++)); do
+    code=$(curl -sS --max-time 20 --retry 2 -o "$tmp/metadata" -w '%{http_code}' "$registry/bjbuoy/$ref") || return 1
+    case "$code" in
+      200)
+        actual=$(node -e 'const fs=require("node:fs");console.log(JSON.parse(fs.readFileSync(process.argv[1])).dist.integrity)' "$tmp/metadata") || return 1
+        if [[ "$actual" != "$integrity" ]]; then
+          echo "Registry integrity mismatch for bjbuoy@$ref" >&2
+          return 1
+        fi
+        return 0 ;;
+      404) ;;
+      *) echo "Registry returned HTTP $code for bjbuoy@$ref" >&2; return 1 ;;
+    esac
+    if [[ "$attempt" == 1 ]]; then echo "Waiting for npm to expose bjbuoy@$ref..."; fi
+    if [[ "$attempt" != 60 ]]; then sleep 10; fi
+  done
+  echo "Package metadata is still unavailable. Resume later with bash scripts/release.sh --resume-publish." >&2
+  return 1
+}
+wait_for_registry "$version"
+wait_for_registry latest
 (cd "$tmp"; test "$(npm_config_cache="$tmp/public-cache" npm_config_registry="$registry" npx --yes bjbuoy version)" = "$version")
 if ! gh api "repos/$repo/pages" >/dev/null 2>&1; then
   gh api --method POST "repos/$repo/pages" -f build_type=workflow >/dev/null
