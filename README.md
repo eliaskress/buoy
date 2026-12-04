@@ -81,3 +81,17 @@ The scanner respects directory-level .gitignore and .buoyignore rules, skips hid
 Apache-2.0. Current release status and open acceptance criteria are in [the release checklist](docs/RELEASE.md).
 
 The CLI and dashboard group observations by application source, scripts/tests, generated/output files, configuration, dependency evidence and other source. Groups use file paths and evidence type; they describe repository location, not runtime reachability. Opening an earlier inventory applies the same grouping without rescanning. Node randomBytes and timingSafeEqual calls report their API and purpose without assigning an algorithm. A rescan is required to detect newly supported APIs.
+
+### Catch weakened key validation on a pull request
+
+Copy [.github/workflows/key-validation.yml](.github/workflows/key-validation.yml) into the same directory in your repository. To block merges, require **Buoy key validation** in your branch rules. The check reads Git blobs locally and annotates the affected line. It needs read access to the repository and runs without a Buoy account or repository key.
+
+For example, a 64-character string can still contain a non-hexadecimal character. Replacing a full hex check with a length check before `Buffer.from(key, "hex")` can silently truncate the decoded key. Buoy compares the PR head with its merge base and flags the loss of a recognized guard. This first rule covers direct hex decoding of named key variables or key-handling functions in JavaScript and TypeScript. It recognizes inline anchored 64-hex regex guards that throw or return. Moving validation into a helper can require human review. A passing check covers this rule only.
+
+### Alert on a production commit without a scan
+
+For a repository enrolled in hosted monitoring, install [the scan workflow](examples/buoy-monitor.yml) and [the deployment receipt workflow](examples/buoy-deployment.yml) in `.github/workflows/`. Set the repository secret `BUOY_REPO_KEY` and repository variable `BUOY_ORIGIN` to your monitoring endpoint (for the Blue Jetty gateway, `https://bluejetty.ai/buoy`). The receipt workflow expects a successful GitHub deployment status for the production environment. If your deployer does not emit this event, send the same JSON from the successful promotion step, with the full Git SHA of the artifact actually deployed. A push to a production branch alone cannot establish that it shipped.
+
+Buoy checks that exact SHA against complete, successful monitoring scans for the enrolled repository. After a 15-minute grace period the delivery job queues an email to the repository’s configured recipient. The job runs every 15 minutes, so a healthy service normally sends the alert 15–30 minutes after receipt. A late matching scan clears the outstanding revision and cancels any email still queued. Duplicate receipts share one alert per repository and SHA within the configured history window. The administrator’s monitor listing includes the count of uncovered deployments and the most recent uncovered SHA.
+
+**Hosted rollout.** Run `node scripts/migrate-hosted.mjs` against the intended Buoy database before deploying the API and delivery job. The migration seeds coverage from each monitor’s current successful baseline. For an older deployed commit, submit a fresh monitoring scan to establish coverage. Verify with a sandbox deployment receipt before enabling the workflow for customers.

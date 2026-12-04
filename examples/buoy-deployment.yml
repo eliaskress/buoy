@@ -1,0 +1,20 @@
+name: Report production deployment to Buoy
+on: deployment_status
+permissions: {}
+jobs:
+  receipt:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'production'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report the deployed revision
+        env:
+          REVISION: ${{ github.event.deployment.sha }}
+          BUOY_ORIGIN: ${{ vars.BUOY_ORIGIN }}
+          BUOY_REPO_KEY: ${{ secrets.BUOY_REPO_KEY }}
+        run: |
+          set -euo pipefail
+          jq -n --arg repository "$GITHUB_REPOSITORY" --arg revision "$REVISION" \
+            '{kind:"deployment",environment:"production",status:"success",$repository,$revision}' |
+            curl --proto '=https' --fail-with-body --retry 3 \
+              -H "Authorization: Bearer $BUOY_REPO_KEY" -H 'Content-Type: application/json' \
+              --data-binary @- "$BUOY_ORIGIN/v1/monitor/runs"

@@ -1,0 +1,21 @@
+name: Buoy PR check
+description: Check changed JavaScript and TypeScript files for weakened hex key validation
+inputs:
+  base:
+    description: Full base commit SHA
+    required: true
+  head:
+    description: Full pull request head commit SHA
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base }}
+        HEAD_SHA: ${{ inputs.head }}
+        BUOY_ACTION: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        (cd "$BUOY_ACTION/.." && npm ci --ignore-scripts)
+        node "$BUOY_ACTION/../src/cli.mjs" check-pr "$BASE_SHA" "$HEAD_SHA"

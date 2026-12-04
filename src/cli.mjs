@@ -38,6 +38,16 @@ try {
       clearSession();
       console.log("Local session cleared.");
     } else throw Error("Choose auth login or auth logout.");
+  } else if (command === "check-pr" && args.length === 2) {
+    const { checkPr } = await import("./pr-check.mjs");
+    const findings = checkPr(...args);
+    for (const { file, line } of findings) {
+      const safe = file.replace(/[%\r\n:,]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"));
+      const message = "Hex key decoding lost its 64-character hexadecimal guard. Validate the key before Buffer.from(key, 'hex').";
+      console.log(process.env.GITHUB_ACTIONS === "true" ? `::error file=${safe},line=${line}::${message}` : `${JSON.stringify(file)}:${line} ${message}`);
+    }
+    console.log(`Buoy PR check: ${findings.length} key-validation regression(s).`);
+    if (findings.length) process.exitCode = 1;
   } else if (command === "rescore" && args.length === 1) {
     const report = JSON.parse(readFileSync(args[0], "utf8"));
     console.log(JSON.stringify(assess(report), null, 2));
@@ -48,7 +58,7 @@ try {
     );
   else if (!command || command === "help")
     console.log(
-      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--format text|json|sarif|html|cbom|policy]\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy rescore inventory.json\nbuoy version",
+      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--format text|json|sarif|html|cbom|policy]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy rescore inventory.json\nbuoy version",
     );
   else if (command === "sync" && args.length === 3) {
     const { sync } = await import("./sync.mjs");

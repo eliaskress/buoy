@@ -45,6 +45,17 @@ export async function migrate(db) {
       event text NOT NULL, body text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
       sent timestamptz, UNIQUE(monitor,event)
     );
+    CREATE TABLE IF NOT EXISTS monitor_coverage (
+      monitor uuid NOT NULL REFERENCES monitors ON DELETE CASCADE,
+      revision text NOT NULL, scanned timestamptz, deployed timestamptz, alerted timestamptz,
+      PRIMARY KEY(monitor, revision)
+    );
+    CREATE INDEX IF NOT EXISTS monitor_coverage_pending ON monitor_coverage(deployed)
+      WHERE scanned IS NULL AND alerted IS NULL;
+    INSERT INTO monitor_coverage(monitor,revision,scanned)
+      SELECT m.id,split_part(r.revision,'@',1),m.successful FROM monitors m
+      JOIN reports r ON r.id=m.baseline WHERE m.successful IS NOT NULL
+      ON CONFLICT DO NOTHING;
     ALTER TABLE monitor_mail ADD COLUMN IF NOT EXISTS retry_after timestamptz NOT NULL DEFAULT now();
   `);
 }

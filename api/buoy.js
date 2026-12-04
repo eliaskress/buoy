@@ -79,6 +79,10 @@ async function handle(req, db, env, send) {
       "DELETE FROM reports r WHERE r.recorded_at < now()-$1::int * interval '1 day' AND NOT EXISTS(SELECT 1 FROM monitors m WHERE m.baseline=r.id)",
       [days],
     );
+    await db.query(
+      "DELETE FROM monitor_coverage WHERE greatest(scanned,deployed,alerted) < now()-$1::int * interval '1 day' AND (scanned IS NOT NULL OR alerted IS NOT NULL)",
+      [days],
+    );
     const rows = (
       await db.query(
         "SELECT m.workspace,m.recipient,q.* FROM monitor_mail q JOIN monitors m ON m.id=q.monitor WHERE q.sent IS NULL AND q.retry_after<=now() ORDER BY q.created,q.id LIMIT 25",
@@ -102,7 +106,9 @@ async function handle(req, db, env, send) {
             body: JSON.stringify({
               from: env.BUOY_MAIL_FROM,
               to: [row.recipient],
-              subject: "Buoy repository monitoring",
+              subject: row.event.startsWith("deployment/")
+                ? "Buoy: production commit shipped without a successful scan"
+                : "Buoy repository monitoring",
               text: row.body,
             }),
           });
@@ -149,7 +155,10 @@ async function handle(req, db, env, send) {
     return reply(
       (
         await db.query(
-          "SELECT id,repo,state,successful,due FROM monitors WHERE workspace=$1",
+          `SELECT id,repo,state,successful,due,
+           (SELECT count(*)::int FROM monitor_coverage c WHERE c.monitor=m.id AND c.deployed IS NOT NULL AND c.scanned IS NULL) AS deployments_without_scan,
+           (SELECT revision FROM monitor_coverage c WHERE c.monitor=m.id AND c.deployed IS NOT NULL AND c.scanned IS NULL ORDER BY deployed DESC LIMIT 1) AS latest_unscanned_revision
+           FROM monitors m WHERE workspace=$1`,
           [user.workspace],
         )
       ).rows,
