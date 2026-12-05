@@ -15,10 +15,13 @@
     "README.md",
     "LICENSE",
     "web",
+    "examples/etag/inventory.json",
+    "scripts/signal-local.mjs",
     "docs"
   ],
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "signal:local": "node scripts/signal-local.mjs",
     "start": "node src/server.mjs",
     "workspace:init": "node src/server.mjs init"
   },

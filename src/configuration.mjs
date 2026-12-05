@@ -37,6 +37,13 @@ export function configuration(file, text) {
   }
   for (const [index, raw] of text.split("\n").entries()) {
     const line = raw.split("#", 1)[0].trim();
+    const tlsGroups = line.match(/^ssl_ecdh_curve\s+([^;]+);$/);
+    if (tlsGroups) {
+      for (const group of tlsGroups[1].split(":")) {
+        if (["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"].includes(group))
+          emit(index + 1, "Nginx", "ssl_ecdh_curve", "configured TLS group", group);
+      }
+    }
     const nginx = line.match(/^ssl_protocols\s+([^;]+);$/);
     const apache = line.match(/^SSLProtocol\s+(.+)$/i);
     if (nginx || apache) {
