@@ -17,7 +17,7 @@ Run `npm run signal:local` and open http://127.0.0.1:4175/signal. Explore the pi
 Release command for the public npm package:
 
 ```sh
-npx bjbuoy@0.1.0 scan .
+npx bjbuoy scan .
 ```
 
 Use Node.js 22 or later. Python sources also require Python 3. For a cryptographic bill of materials, add `--format cbom`. Source files stay on your machine during a local scan.

@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - uses: eliaskress/buoy/pr-check@64d6782d6555c70d90f1396deb970db4c0d5018f
+      - uses: eliaskress/buoy/pr-check@cc2d7f1b520317362d13a7e34eec8e6b1decc63f
         with:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
