@@ -28,5 +28,15 @@ writeFileSync(join(dir,"index.html"),process.argv.includes("--bluejetty") ? prod
 writePricingPage(dir, dashboard);
 writeEvaluation(dir);
 writePublicCatalog(dir);
-writeFileSync(join(dir,"onboarding.html"),dashboard.replace(/<title>.*?<\/title>/,"<title>Buoy onboarding · Blue Jetty</title>").replace(/<main><header>.*?<\/header>/,"<main><header><h1>Onboard your first repository</h1><p>Generate a local inventory, inspect the findings, then connect CI when you’re ready for monitoring.</p></header>").replace("</nav>",'<a href="index.html">Product overview</a></nav>').replace("<!-- public-release -->",release).replace("<!-- browser-scanner -->",'<script src="buoy-browser.js"></script>'));
+let onboarding = dashboard.replace(/<title>.*?<\/title>/,"<title>Buoy onboarding · Blue Jetty</title>").replace(/<main><header>.*?<\/header>/,"<main><header><h1>Onboard your first repository</h1><p>Generate a local inventory, inspect the findings, then connect CI when you’re ready for monitoring.</p></header>").replace("</nav>",'<a href="index.html">Product overview</a></nav>').replace("<!-- public-release -->",release).replace("<!-- browser-scanner -->",'<script src="buoy-browser.js"></script>');
+if(process.argv.includes("--bluejetty")){
+  let index=0;
+  onboarding=onboarding.replace(/<script([^>]*)>([\s\S]*?)<\/script>/g,(whole,attrs,body)=>{
+    if(attrs.includes("src=")||attrs.includes("application/json")||!body.trim())return whole;
+    const file="buoy-onboarding-"+(++index)+".js";
+    writeFileSync(join(dir,file),body);
+    return `<script src="${file}"></script>`;
+  });
+}
+writeFileSync(join(dir,"onboarding.html"),onboarding);
 writeFileSync(join(dir,"buoy-browser.js"),browserBundle());
