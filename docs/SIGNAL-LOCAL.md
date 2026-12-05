@@ -27,6 +27,6 @@ node src/cli.mjs advisories /tmp/buoy-inventory.json --catalog /tmp/buoy-catalog
 
 The readiness report groups observed signatures, key agreement, public-key encryption, recognized PQ primitives, explicit hybrid configuration, symmetric or digest evidence, and unresolved operations. The scanner recognizes literal Node key-pair algorithms and a limited set of explicitly configured Nginx hybrid groups. Static evidence cannot establish which protocol was negotiated. Empty results must be read alongside the coverage counts. See [scanner coverage](COVERAGE.md) for supported inputs and fixture provenance.
 
-## Release boundary
+## Hosted release candidate
 
-This loopback release uses a single PGlite process and local inbox delivery. The editor key is independent of every workspace credential. Operational scale, production identity and billing integration for the new routes, hosted worker rollout, opt-in email delivery and consenting pilot acceptance remain release gates. Production should reuse the existing hosted baseline worker and mail queue. Before rollout, exercise batch and retry costs with representative workspace sizes. A continuously ingested external news feed, version-range dependency matching and a cross-library migration registry remain roadmap work.
+The local inbox uses PGlite and an independent editor credential. The hosted candidate adds workspace review, subscription checks and grouped opt-in email. [Release evaluation and rollout](INTELLIGENCE-RELEASE.md) covers tests, deployment and pilot gates.

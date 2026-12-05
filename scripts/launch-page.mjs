@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { browserBundle } from "../src/browser-build.mjs";
 import { dashboardTemplate } from "../src/dashboard-template.mjs";
 
+import {writePublicCatalog} from "./public-catalog.mjs";
 import { writeEvaluation } from "./evaluation-page.mjs";
 import { writePricingPage } from "./pricing-page.mjs";
 
@@ -14,7 +15,7 @@ const archive = `${name}-${version}.tgz`;
 const install = process.argv.includes("--published") || process.env.VERCEL === "1"
   ? `npx ${name}@${version} scan .`
   : `npx --package /path/to/${archive} buoy scan .`;
-const release = `<section><h2>Evaluate a real finding</h2><p>See why SHA-1 appears in an HTTP cache validator, what the scanner verified and what an engineer should investigate. <a href="evaluation.html">Explore the example report</a></p></section><section id="scan-repository"><h2>Scan a repository</h2><p>Use Node.js 22 or later. Python analysis also requires Python 3.</p>
+const release = `<section><h2>Evaluate a real finding</h2><p>See why SHA-1 appears in an HTTP cache validator, what the scanner verified and what an engineer should investigate. <a href="evaluation.html">Explore the example report</a> · <a href="advisories.html">Browse reviewed advisories</a></p></section><section id="scan-repository"><h2>Scan a repository</h2><p>Use Node.js 22 or later. Python analysis also requires Python 3.</p>
 <p><a href="${archive}" download>Download the CLI package · v${version}</a></p>
 <pre>${install}</pre>
 <p><a href="pricing.html">Compare Open Source and Cloud pricing</a></p>
@@ -22,5 +23,6 @@ const release = `<section><h2>Evaluate a real finding</h2><p>See why SHA-1 appea
 const dashboard = dashboardTemplate();
 writePricingPage(dir, dashboard);
 writeEvaluation(dir);
+writePublicCatalog(dir);
 writeFileSync(join(dir,"index.html"),dashboard.replace("<!-- public-release -->",release).replace("<!-- browser-scanner -->",'<script src="buoy-browser.js"></script>'));
 writeFileSync(join(dir,"buoy-browser.js"),browserBundle());

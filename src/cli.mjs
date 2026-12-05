@@ -16,6 +16,8 @@ try {
     allowPositionals: true,
     options: {
       output: { type: "string" },
+      finding:{type:"string"},owner:{type:"string"},status:{type:"string"},reason:{type:"string"},reviews:{type:"string"},
+      revision:{type:"string"}, "snapshot-date":{type:"string"}, pdf:{type:"boolean"},
       policy: { type: "string" },
       catalog: { type: "string" },
       "fail-on": { type: "string" },
@@ -50,6 +52,21 @@ try {
     }
     console.log(`Buoy PR check: ${findings.length} key-validation regression(s).`);
     if (findings.length) process.exitCode = 1;
+  } else if(command==="migration-review" && args.length===1 && values.reviews){
+    const {recordMigration}=await import("./migration-review.mjs");
+    console.log(JSON.stringify(recordMigration(readFileSync(args[0],"utf8"),values.reviews,values),null,2));
+  } else if(command==="assessment" && args.length===1 && values.output) {
+    const {exportAssessment}=await import("./assessment.mjs");
+    exportAssessment(readFileSync(args[0],"utf8"),values.output,{revision:values.revision,snapshotDate:values["snapshot-date"],pdf:values.pdf,reviews:values.reviews});
+    console.log("Private assessment saved to "+values.output);
+  } else if (command === "dependency-review" && args.length === 1) {
+    const {dependencyReview}=await import("./dependency-review.mjs");
+    console.log(JSON.stringify(dependencyReview(JSON.parse(readFileSync(args[0],"utf8"))),null,2));
+  } else if (command === "pr-inventory" && args.length === 2) {
+    const {inventoryChanges}=await import("./pr-check.mjs");
+    const result=inventoryChanges(...args);
+    console.log(JSON.stringify(result,null,2));
+    if(values["fail-on-additions"] && result.added.length) process.exitCode=1;
   } else if (command === "readiness" && args.length === 1) {
     const { readiness } = await import("./readiness.mjs");
     console.log(JSON.stringify(readiness(JSON.parse(readFileSync(args[0],"utf8"))),null,2));
@@ -69,7 +86,7 @@ try {
     );
   else if (!command || command === "help")
     console.log(
-      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--explain-coverage] [--format text|json|sarif|html|cbom|policy]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy advisories inventory.json\nbuoy readiness inventory.json\nbuoy rescore inventory.json\nbuoy version",
+      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--explain-coverage] [--format text|json|sarif|html|cbom|policy]\nbuoy migration-review inventory.json --reviews directory --finding id --owner team --status planned|in-progress|exception|verified --reason text\nbuoy assessment inventory.json --output new-directory [--revision sha] [--snapshot-date YYYY-MM-DD] [--pdf]\nbuoy dependency-review package-lock.json\nbuoy pr-inventory <base-sha> <head-sha> [--fail-on-additions]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy advisories inventory.json\nbuoy readiness inventory.json\nbuoy rescore inventory.json\nbuoy version",
     );
   else if (command === "sync" && args.length === 3) {
     const { sync } = await import("./sync.mjs");

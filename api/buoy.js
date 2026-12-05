@@ -1,4 +1,6 @@
-import { reviewBaselines } from "../hosted/advisories.mjs";
+import {registerEndpoint,checkDueEndpoint} from "../hosted/endpoints.mjs";
+import {deliverSignal} from "../hosted/signal-delivery.mjs";
+import { reviewBaselines, reviewSignal } from "../hosted/advisories.mjs";
 import { preview, approve, lockWorkspace, checkPending } from "../hosted/repository-approval.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { cloudPlan } from "../src/cloud-pricing.mjs";
@@ -68,8 +70,10 @@ async function handle(req, db, env, send) {
       !timingSafeEqual(supplied, expected)
     )
       return reply({}, 403);
+    if(env.BUOY_ENDPOINT_PILOT==="1") await checkDueEndpoint(db,active,(env.BUOY_ENDPOINT_HOSTS??"").split(","));
     await markOverdue(db);
-    await reviewBaselines(db);
+    if (env.BUOY_SIGNAL_ENABLED === "1") await reviewSignal(db);
+    else await reviewBaselines(db);
     const days = Number(env.BUOY_HISTORY_DAYS);
     if (!Number.isSafeInteger(days) || days < 1)
       throw new RequestError(503, "History retention unconfigured.");
@@ -81,13 +85,19 @@ async function handle(req, db, env, send) {
       "DELETE FROM reports r WHERE r.recorded_at < now()-$1::int * interval '1 day' AND NOT EXISTS(SELECT 1 FROM monitors m WHERE m.baseline=r.id)",
       [days],
     );
+    if (env.BUOY_SIGNAL_ENABLED === "1") {
+      await db.query(`DELETE FROM monitor_advisory_events e WHERE e.created < now()-$1::int * interval '1 day'
+        AND EXISTS (SELECT 1 FROM monitor_advisory_events newer WHERE newer.monitor=e.monitor AND newer.advisory=e.advisory AND newer.id>e.id)`,[days]);
+    }
     await db.query(
       "DELETE FROM monitor_coverage WHERE greatest(scanned,deployed,alerted) < now()-$1::int * interval '1 day' AND (scanned IS NOT NULL OR alerted IS NOT NULL)",
       [days],
     );
+    const digests = env.BUOY_SIGNAL_ENABLED === "1"
+      ? await deliverSignal(db,active,send,env) : {processed:0,failed:0};
     const rows = (
       await db.query(
-        "SELECT m.workspace,m.recipient,q.* FROM monitor_mail q JOIN monitors m ON m.id=q.monitor WHERE q.sent IS NULL AND q.retry_after<=now() ORDER BY q.created,q.id LIMIT 25",
+        "SELECT m.workspace,m.recipient,q.* FROM monitor_mail q JOIN monitors m ON m.id=q.monitor WHERE q.sent IS NULL AND q.retry_after<=now() AND q.event NOT LIKE 'advisory/signal/%' ORDER BY q.created,q.id LIMIT 25",
       )
     ).rows;
     let failed = 0;
@@ -128,8 +138,8 @@ async function handle(req, db, env, send) {
       }
     }
     return reply(
-      { processed: rows.length - failed, failed },
-      failed ? 503 : 200,
+      { processed: rows.length - failed + digests.processed, failed:failed + digests.failed },
+      failed || digests.failed ? 503 : 200,
     );
   }
   let user;
@@ -166,6 +176,28 @@ async function handle(req, db, env, send) {
   }
   if (path === "/v1/monitor" && req.method === "POST") {
     const data = await req.json();
+    if (["endpoint-register","endpoint-list","endpoint-delete"].includes(data?.operation)){
+      if(env.BUOY_ENDPOINT_PILOT!=="1")return reply({},404);
+      if(!(await active(user.workspace)))throw new RequestError(402,"Monitoring subscription required.");
+      if(data.operation==="endpoint-register")return reply(await registerEndpoint(db,user.workspace,data.hostname,(env.BUOY_ENDPOINT_HOSTS??"").split(","),Number(env.BUOY_ENDPOINT_LIMIT)),201);
+      if(data.operation==="endpoint-list")return reply((await db.query("SELECT id,hostname,state,checked,observation FROM signal_endpoints WHERE workspace=$1 ORDER BY hostname",[user.workspace])).rows);
+      if(typeof data.id!=="string" || !/^[a-f0-9-]{36}$/.test(data.id))throw new RequestError(422,"Invalid endpoint ID.");
+      const result=await db.query("DELETE FROM signal_endpoints WHERE workspace=$1 AND id=$2 RETURNING id",[user.workspace,data.id]);return reply({},result.rows.length?200:404);
+    }
+    if (["signal-inbox","signal-review"].includes(data?.operation)) {
+      if(env.BUOY_SIGNAL_ENABLED !== "1") return reply({},404);
+      if(!(await active(user.workspace))) throw new RequestError(402,"Monitoring subscription required.");
+      if(data.operation === "signal-inbox") {
+        const before=String(data.before ?? "9223372036854775807");
+        if(!/^[1-9][0-9]{0,18}$/.test(before) || BigInt(before)>9223372036854775807n) throw new RequestError(422,"Invalid cursor.");
+        const {rows}=await db.query(`SELECT e.id,m.repo,e.details,e.created,e.review FROM monitor_advisory_events e JOIN monitors m ON m.id=e.monitor WHERE m.workspace=$1 AND e.id<$2 ORDER BY e.id DESC LIMIT 50`,[user.workspace,before]);
+        return reply(rows);
+      }
+      if(!/^[1-9][0-9]{0,17}$/.test(String(data.id)) || !["investigating","accepted","dismissed"].includes(data.status) || typeof data.reason!=="string" || !data.reason.trim() || data.reason.length>1200) throw new RequestError(422,"Supply a decision and a reason.");
+      const decision=JSON.stringify({status:data.status,reason:data.reason.trim()});
+      const {rows}=await db.query(`UPDATE monitor_advisory_events e SET review=$3 FROM monitors m WHERE m.id=e.monitor AND m.workspace=$1 AND e.id=$2 AND (e.review IS NULL OR e.review=$3::jsonb) RETURNING e.review`,[user.workspace,data.id,decision]);
+      return rows.length ? reply(rows[0]) : reply({error:"Event unavailable or already reviewed."},404);
+    }
     if (data?.operation === "advisory-preference") {
       const { id, advisoryAlerts } = data;
     if (typeof advisoryAlerts !== "boolean" || typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))
@@ -235,7 +267,7 @@ async function handle(req, db, env, send) {
     return reply({ disconnected: true });
   }
   if (path === "/v1/billing/status" && req.method === "GET")
-    return reply({ ...(await access(user.workspace)), checkoutAvailable: Boolean(payments), expansionAvailable: expansion });
+    return reply({ ...(await access(user.workspace)), signalAvailable:env.BUOY_SIGNAL_ENABLED==="1", checkoutAvailable: Boolean(payments), expansionAvailable: expansion });
   if (path === "/v1/billing/trial" && req.method === "POST") {
     if (!trialsEnabled) return reply({ error: "Trial enrollment unavailable." }, 503);
     const current = await access(user.workspace);

@@ -43,6 +43,10 @@ async function refresh() {
     api("billing/status"),
     api("monitor"),
   ]);
+  el("signal").hidden = !(billing.active && billing.signalAvailable);
+  el("signal-events").replaceChildren();
+  el("signal-more").hidden=true;
+  if(!el("signal").hidden) await loadEvents();
   needsApproval = billing.expansionAvailable && billing.plan === "paid" && rows.length >= 10;
   const messages = {
     paid: "Monitoring subscription active.",
@@ -103,9 +107,35 @@ async function refresh() {
     el("list").append(item);
   }
 }
+async function loadEvents(before) {
+  const rows=await api("monitor","POST",{operation:"signal-inbox",before});
+  const container=el("signal-events");
+  if(!rows.length && !before) container.textContent="No advisory events yet. Enable advisory emails on an enrolled repository to start.";
+  for(const row of rows){
+    const article=document.createElement("article");
+    const text=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;article.append(e);};
+    const d=row.details;
+    text("h3",d.advisory.title);text("p",row.repo+" · "+d.commit+" · "+d.kind);
+    text("p",d.advisory.confidence+" "+d.advisory.action);
+    for(const f of [...d.locations,...d.priorLocations]) text("code",f.file+":"+f.line+" · "+f.method+" ");
+    if(row.review) text("p",row.review.status+" · "+row.review.reason);
+    else {
+      const form=document.createElement("form"),select=document.createElement("select"),reason=document.createElement("input"),button=document.createElement("button");
+      select.setAttribute("aria-label","Decision");
+      for(const s of ["investigating","accepted","dismissed"])select.add(new Option(s,s));
+      reason.required=true;reason.maxLength=1200;reason.setAttribute("aria-label","Reason");reason.placeholder="Reason for decision";button.textContent="Record decision";
+      form.append(select,reason,button);article.append(form);
+      form.onsubmit=run(async()=>{await api("monitor","POST",{operation:"signal-review",id:row.id,status:select.value,reason:reason.value});await refresh();});
+    }
+    container.append(article);
+  }
+  el("signal-more").hidden=rows.length<50;
+  if(rows.length)el("signal-more").onclick=run(()=>loadEvents(rows.at(-1).id));
+}
 el("admin").oninput = () => {
   pendingApproval = undefined;
   el("workspace").hidden = true;
+  el("signal").hidden=true;el("signal-events").replaceChildren();
   el("setup").hidden = true;
   el("token").textContent = "";
 };

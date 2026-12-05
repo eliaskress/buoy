@@ -82,13 +82,7 @@ function validate(input) {
   );
 }
 
-async function assessSnapshot(tx, report, entry) {
-  const prior = (
-    await tx.query(
-      "SELECT active,fingerprint,details FROM signal_events WHERE workspace=$1 AND repository=$2 AND advisory=$3 ORDER BY id DESC LIMIT 1",
-      [report.workspace, report.repository, entry.id],
-    )
-  ).rows[0];
+export function advisoryTransition(report, entry, prior) {
   const locations =
     entry.status === "withdrawn"
       ? []
@@ -130,6 +124,19 @@ async function assessSnapshot(tx, report, entry) {
     locations,
     priorLocations: active ? [] : prior.details.locations,
   };
+  return {fingerprint,active,details};
+}
+
+async function assessSnapshot(tx, report, entry) {
+  const prior = (
+    await tx.query(
+      "SELECT active,fingerprint,details FROM signal_events WHERE workspace=$1 AND repository=$2 AND advisory=$3 ORDER BY id DESC LIMIT 1",
+      [report.workspace, report.repository, entry.id],
+    )
+  ).rows[0];
+  const change = advisoryTransition(report, entry, prior);
+  if (!change) return;
+  const {fingerprint, active, details} = change;
   await tx.query(
     "INSERT INTO signal_events(workspace,repository,advisory,fingerprint,active,report,details) VALUES($1,$2,$3,$4,$5,$6,$7)",
     [

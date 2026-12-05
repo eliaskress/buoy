@@ -27,11 +27,11 @@ jobs:
           checkout="$GITHUB_WORKSPACE"
           cd "$RUNNER_TEMP"
           status=success
-          npx --yes bjbuoy@0.1.0 scan "$checkout" --format json --output "$inventory" || status=failed
+          npx --yes bjbuoy@0.2.0 scan "$checkout" --format json --output "$inventory" || status=failed
           if [[ "$status" == success ]] && ! jq -e '.coverage.skipped == []' "$inventory" >/dev/null; then status=failed; fi
           jq -n --arg repository "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" --arg status "$status" \
             --argjson run "$GITHUB_RUN_NUMBER" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
-            '{repository:$repository,revision:$revision,status:$status,run:$run,attempt:$attempt,version:"0.1.0"}' > buoy-run.json
+            '{repository:$repository,revision:$revision,status:$status,run:$run,attempt:$attempt,version:"0.2.0"}' > buoy-run.json
           if [[ "$status" == success ]]; then
             jq --slurpfile report "$inventory" '.inventory=$report[0]' buoy-run.json > buoy-complete.json
             mv buoy-complete.json buoy-run.json
