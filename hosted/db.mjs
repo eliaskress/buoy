@@ -60,12 +60,28 @@ export async function migrate(db) {
       monitor uuid PRIMARY KEY REFERENCES monitors ON DELETE CASCADE, baseline uuid,
       catalog text, matches jsonb NOT NULL DEFAULT '[]'::jsonb
     );
+    CREATE TABLE IF NOT EXISTS signal_endpoints (
+      id uuid PRIMARY KEY, workspace uuid NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+      hostname text NOT NULL, proof text NOT NULL, due timestamptz NOT NULL DEFAULT now(),
+      state text NOT NULL DEFAULT 'awaiting DNS verification', lease uuid, checked timestamptz, observation jsonb,
+      UNIQUE(workspace,hostname)
+    );
+    CREATE TABLE IF NOT EXISTS monitor_advisory_events (
+      id bigserial PRIMARY KEY, monitor uuid NOT NULL REFERENCES monitors ON DELETE CASCADE,
+      advisory text NOT NULL, fingerprint text NOT NULL, active boolean NOT NULL,
+      baseline uuid NOT NULL, details jsonb NOT NULL, created timestamptz NOT NULL DEFAULT now(),
+      review jsonb
+    );
+    CREATE INDEX IF NOT EXISTS monitor_advisory_history ON monitor_advisory_events(monitor,advisory,id DESC);
+    ALTER TABLE monitor_advisory_settings ADD COLUMN IF NOT EXISTS signal_catalog text;
+    ALTER TABLE monitor_advisory_settings ADD COLUMN IF NOT EXISTS signal_baseline uuid;
     CREATE INDEX IF NOT EXISTS monitor_coverage_pending ON monitor_coverage(deployed)
       WHERE scanned IS NULL AND alerted IS NULL;
     INSERT INTO monitor_coverage(monitor,revision,scanned)
       SELECT m.id,split_part(r.revision,'@',1),m.successful FROM monitors m
       JOIN reports r ON r.id=m.baseline WHERE m.successful IS NOT NULL
       ON CONFLICT DO NOTHING;
+    ALTER TABLE monitor_mail ADD COLUMN IF NOT EXISTS digest_group uuid;
     ALTER TABLE monitor_mail ADD COLUMN IF NOT EXISTS retry_after timestamptz NOT NULL DEFAULT now();
   `);
 }

@@ -43,7 +43,7 @@ export const catalog = [
 
 export function matchAdvisories(report, entries = catalog) {
   if (!Array.isArray(report?.findings)) throw Error("Expected a Buoy inventory with findings.");
-  return entries.flatMap(({ algorithms, purposes, ...entry }) => {
+  return entries.filter(entry=>entry.status!=="withdrawn").flatMap(({ algorithms, purposes, ...entry }) => {
     const locations = report.findings.filter(f => algorithms.includes(f.algorithm) && purposes.includes(f.purpose))
       .map(({ id, file, line, library, method, purpose, algorithm }) => ({ id, file, line, library, method, purpose, algorithm }));
     return locations.length ? [{ ...entry, locations }] : [];

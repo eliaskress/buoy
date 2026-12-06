@@ -19,3 +19,12 @@ runs:
         set -euo pipefail
         (cd "$BUOY_ACTION/.." && npm ci --ignore-scripts)
         node "$BUOY_ACTION/../src/cli.mjs" check-pr "$BASE_SHA" "$HEAD_SHA"
+    - shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base }}
+        HEAD_SHA: ${{ inputs.head }}
+        BUOY_ACTION: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        node "$BUOY_ACTION/../src/cli.mjs" pr-inventory "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/buoy-pr-inventory.json"
+        node -e 'const r=require(process.argv[1]);console.log("Buoy inventory: "+r.added.length+" added, "+r.removed.length+" removed, "+r.skipped.length+" unassessed files.");' "$RUNNER_TEMP/buoy-pr-inventory.json" >> "$GITHUB_STEP_SUMMARY"

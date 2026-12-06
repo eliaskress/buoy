@@ -1,0 +1,29 @@
+{
+  "scope": "Local PGlite, one material advisory per repository, five reviewed rules, public etag inventory. Provider delivery excluded.",
+  "results": [
+    {
+      "repositories": 1,
+      "processed": 1,
+      "batches": 1,
+      "elapsedMs": 3,
+      "queued": 1,
+      "body_bytes": 448
+    },
+    {
+      "repositories": 10,
+      "processed": 10,
+      "batches": 1,
+      "elapsedMs": 6,
+      "queued": 10,
+      "body_bytes": 4480
+    },
+    {
+      "repositories": 30,
+      "processed": 30,
+      "batches": 3,
+      "elapsedMs": 15,
+      "queued": 30,
+      "body_bytes": 13460
+    }
+  ]
+}

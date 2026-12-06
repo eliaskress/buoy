@@ -16,6 +16,7 @@ const json = (body, status = 200) =>
 export function api(
   db,
   {
+    signal = null,
     authorizedHosts = [],
     payments = null,
     requireMonitoringSubscription = false,
@@ -27,6 +28,10 @@ export function api(
     try {
       const url = new URL(request.url),
         path = url.pathname;
+      if (signal) {
+        const response = await signal.route(request, path);
+        if (response) return response;
+      }
       if (path === "/buoy-browser.js" && request.method === "GET")
         return new Response(browserBundle(), {
           headers: {
@@ -107,16 +112,13 @@ export function api(
         const data = await request.json().catch(() => {
           throw new RequestError(400, "Invalid JSON.");
         });
-        return json(
-          await record(
-            db,
-            user.workspace,
-            data?.repository,
-            data?.revision,
-            data?.inventory,
-          ),
-          201,
-        );
+        const save = tx => record(tx,user.workspace,data?.repository,data?.revision,data?.inventory);
+        if (!signal) return json(await save(db),201);
+        return json(await db.transaction(async tx => {
+          const result = await save(tx);
+          await signal.scoreRepository(tx,user.workspace,data.repository);
+          return result;
+        }),201);
       }
       if (request.method === "POST" && path === "/v1/domain-assessments") {
         if (user.scope !== "write")

@@ -54,6 +54,8 @@ const algorithms = new Set([
   "x25519",
   "x448",
   "rsa-sha256",
+  "ml-kem-512", "ml-kem-768", "ml-kem-1024",
+  "ml-dsa-44", "ml-dsa-65", "ml-dsa-87",
 ]);
 const cryptoModule = (node) =>
   node &&

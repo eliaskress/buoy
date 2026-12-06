@@ -8,12 +8,16 @@ See where your code uses cryptography, trace each observation to its source, and
 
 Buoy is a standalone Blue Jetty project. It inventories supported cryptographic calls and declared libraries, preserves source locations, and shows what changed between repository revisions.
 
+### Try the local advisory workspace
+
+Run `npm run signal:local` and open http://127.0.0.1:4175/signal. Explore the pinned jshttp/etag example, publish reviewed guidance against saved inventories, and record an engineering decision in the workspace inbox. [Local evaluation guide](docs/SIGNAL-LOCAL.md)
+
 ### Scan a repository
 
 Release command for the public npm package:
 
 ```sh
-npx bjbuoy@0.1.0 scan .
+npx bjbuoy scan .
 ```
 
 Use Node.js 22 or later. Python sources also require Python 3. For a cryptographic bill of materials, add `--format cbom`. Source files stay on your machine during a local scan.

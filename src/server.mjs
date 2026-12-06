@@ -24,6 +24,7 @@ if (process.argv[2] === "init") {
   const port = Number(process.env.PORT ?? 4173),
     host = process.env.BUOY_CONTAINER === "1" ? "0.0.0.0" : "127.0.0.1",
     dispatch = api(db, {
+      signal: process.env.BUOY_SIGNAL_LOCAL === "1" && host === "127.0.0.1" ? await (await import("./signal-http.mjs")).localSignal(db,root) : null,
       payments: billing({
         key: process.env.BUOY_STRIPE_TEST_KEY,
         secret: process.env.BUOY_STRIPE_WEBHOOK_SECRET,
@@ -76,6 +77,9 @@ if (process.argv[2] === "init") {
     await db.close();
     process.exitCode = 1;
   });
+  const shutdown = () => server.close(() => db.close().catch(() => { process.exitCode = 1; }));
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
   server.listen(port, host, () =>
     console.log("Buoy is running at http://" + host + ":" + port),
   );

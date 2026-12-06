@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { compareKeys } from "../src/pr-check.mjs";
+import { compareKeys, inventoryChanges } from "../src/pr-check.mjs";
 
 test("flags lost validation in git history, including a moved file", t => {
   const dir = mkdtempSync(join(tmpdir(),"buoy-pr-"));
@@ -38,4 +38,13 @@ test("flags lost validation in git history, including a moved file", t => {
   const result = run(base,head);
   assert.match(result.stdout,/::error file=loader.js,line=4/);
   assert.equal(result.status,1);
+  writeFileSync(join(dir,"digest.js"),'import {createHash} from "node:crypto";createHash("sha1");');
+  const introduced=commit();
+  assert.equal(inventoryChanges(head,introduced,dir).added[0].algorithm,"sha1");
+  writeFileSync(join(dir,"digest.js"),'import {createHash} from "node:crypto";createHash("sha256");');
+  const changed=commit(), compared=inventoryChanges(introduced,changed,dir);
+  assert.equal(compared.removed[0].algorithm,"sha1");assert.equal(compared.added[0].algorithm,"sha256");
+  writeFileSync(join(dir,"other.js"),"const =");
+  const partial=inventoryChanges(introduced,commit(),dir);
+  assert.deepEqual(partial.removed,[]);assert.deepEqual(partial.skipped,["other.js"]);
 });
