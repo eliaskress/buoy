@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "adapter": "buoy-static-v1",
+  "coverage": {
+    "analyzed": 1,
+    "unsupported": 0,
+    "excluded": 0,
+    "skipped": []
+  },
+  "groups": {
+    "classical signature": [
+      {
+        "id": "c6e6a01c300497d7df008d646f86b4a37cfdbb943200068fdc858538430e637b",
+        "file": "signing.mjs",
+        "line": 4,
+        "library": "node:crypto",
+        "method": "createSign",
+        "purpose": "signature",
+        "algorithm": "rsa-sha256",
+        "evidence": "explicit static usage"
+      }
+    ]
+  },
+  "interpretation": "Static observations only. Confirm protocol, runtime use, peer support and retention requirements. Unsupported and skipped files remain unassessed.",
+  "sources": [
+    "https://csrc.nist.gov/pubs/fips/204/final",
+    "https://csrc.nist.gov/pubs/fips/203/final"
+  ]
+}
