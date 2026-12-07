@@ -2,6 +2,8 @@ const packages = new Set([
   "jose",
   "jsonwebtoken",
   "crypto-js",
+  "expo-crypto",
+  "react-native-quick-crypto",
   "node-forge",
   "bcrypt",
   "bcryptjs",

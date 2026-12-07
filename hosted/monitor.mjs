@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { record, RequestError } from "../src/store.mjs";
+import { diff } from "../src/inventory.mjs";
 import groups from "../web/groups.cjs";
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -127,6 +128,10 @@ export async function ingest(db, key, data, entitlement) {
           row.baseline,
         ])
       ).rows[0].inventory;
+    const priorDepth = old?.coverage?.dependencies?.depth ?? 0;
+    const depth = data.inventory?.coverage?.dependencies?.depth ?? 0;
+    if (priorDepth && priorDepth !== depth)
+      throw new RequestError(422, "Keep the monitored dependency scan depth consistent.");
     const saved = await record(
       tx,
       row.workspace,
@@ -140,14 +145,13 @@ export async function ingest(db, key, data, entitlement) {
     await tx.query("DELETE FROM monitor_mail WHERE monitor=$1 AND event=$2 AND sent IS NULL",
       [row.id, "deployment/" + revision]);
     if (older) return { historical: true };
-    const fresh = data.inventory.findings;
-    if (old) {
-      const oldIds = new Set(old.findings.map((f) => f.id)),
-        newIds = new Set(fresh.map((f) => f.id));
+    if (old && priorDepth === depth) {
+      const changes = diff(old, data.inventory);
       const lines = [];
       for (const [kind, list] of [
-        ["Added", fresh.filter((f) => !oldIds.has(f.id))],
-        ["Removed", old.findings.filter((f) => !newIds.has(f.id))],
+        ["Added", changes.added],
+        ["Removed", changes.removed],
+        ["Dependency updated", (changes.dependencyUpdates ?? []).map(change => change.after)],
       ]) {
         for (const f of list)
           lines.push(
@@ -161,7 +165,7 @@ export async function ingest(db, key, data, entitlement) {
               " · " +
               f.method +
               " · " +
-              f.purpose,
+              f.purpose + (f.dependency ? " · " + f.dependency.name + "@" + f.dependency.version : ""),
           );
       }
       if (lines.length)

@@ -1,13 +1,11 @@
 import ignore from "ignore";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { extname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { configuration } from "./configuration.mjs";
 import { dependencies, manifestNames } from "./manifests.mjs";
-import { analyzeGo } from "./go.mjs";
-import { analyze } from "./analyze.mjs";
+import { analyzeSource, isSource } from "./source-adapter.mjs";
+import { discoverNpm } from "./npm-inventory.mjs";
 
 const excluded = new Set([
   "node_modules",
@@ -15,10 +13,14 @@ const excluded = new Set([
   "build",
   "coverage",
   "vendor",
+  "Pods",
+  "DerivedData",
   "__pycache__",
   "target",
 ]);
-export function scan(root, { explainCoverage = false } = {}) {
+export function scan(root, { explainCoverage = false, dependencyDepth = 0 } = {}) {
+  if (!Number.isInteger(dependencyDepth) || dependencyDepth < 0 || dependencyDepth > 8)
+    throw Error("Dependency depth must be an integer from 0 to 8.");
   if (!lstatSync(root).isDirectory())
     throw new Error("Choose a repository directory.");
   const coverage = { analyzed: 0, unsupported: 0, excluded: 0, skipped: [] };
@@ -34,7 +36,9 @@ export function scan(root, { explainCoverage = false } = {}) {
   if (explainCoverage) coverage.breakdown = { unsupported: {}, excluded: {} };
   const findings = [];
   const occurrences = new Map();
-  function walk(relative, inherited = []) {
+  let dependencyEntries = 0, dependencyBytes = 0, dependencyLimit = false;
+  function walk(relative, inherited = [], dependency) {
+    if (dependency && dependencyLimit) return;
     const matchers = [...inherited];
     for (const filename of [".gitignore", ".buoyignore"]) {
       const config = join(root, relative, filename);
@@ -52,7 +56,12 @@ export function scan(root, { explainCoverage = false } = {}) {
     for (const entry of entries) {
       const name = entry.name;
       const file = relative ? relative + "/" + name : name;
-      if (name.startsWith(".") || excluded.has(name)) {
+      if (dependency && ++dependencyEntries > 10000) {
+        coverage.skipped.push({ file: dependency.path, reason: "npm dependency entry limit" });
+        dependencyLimit = true;
+        return;
+      }
+      if (name.startsWith(".") || (excluded.has(name) && !(dependency && ["dist", "build"].includes(name)))) {
         countEntry("excluded", name.startsWith(".") ? "hidden path" : "built-in exclusion", entry);
         continue;
       }
@@ -70,26 +79,21 @@ export function scan(root, { explainCoverage = false } = {}) {
         continue;
       }
       if (stat.isDirectory()) {
-        walk(file, matchers);
+        walk(file, matchers, dependency);
+        if (dependency && dependencyLimit) return;
         continue;
       }
       if (!stat.isFile()) {
+        if (dependency && stat.isSymbolicLink()) coverage.skipped.push({ file, reason: "linked dependency entry" });
         countEntry("excluded", "non-regular entry", entry);
         continue;
       }
-      const python = name.endsWith(".py");
-      const go = name.endsWith(".go");
-      const manifest = manifestNames.has(name);
+      const manifest = !dependency && manifestNames.has(name);
       const config =
-        /\.(?:conf|pem|crt)$/i.test(name) ||
-        ["ssh_config", "sshd_config"].includes(name);
-      if (
-        !config &&
-        !manifest &&
-        !python &&
-        !go &&
-        !/\.[cm]?[jt]sx?$/i.test(name)
-      ) {
+        !dependency && (/\.(?:conf|pem|crt)$/i.test(name) ||
+        ["ssh_config", "sshd_config"].includes(name));
+      const sourceFile = dependency ? /\.[cm]?[jt]sx?$/i.test(name) : isSource(name);
+      if (!config && !manifest && !sourceFile) {
         countEntry("unsupported", "no adapter", entry);
         continue;
       }
@@ -97,38 +101,21 @@ export function scan(root, { explainCoverage = false } = {}) {
         coverage.skipped.push({ file, reason: "size limit" });
         continue;
       }
+      if (dependency && (dependencyBytes += stat.size) > 32 * 1024 * 1024) {
+        coverage.skipped.push({ file, reason: "npm dependency byte limit" });
+        dependencyLimit = true;
+        return;
+      }
       const source = readFileSync(path, "utf8");
-      const script = /\.[cm]?[jt]sx?$/i.test(name);
-      // JS strings may contain literal NULs. Let the syntax parser validate UTF-8 scripts.
-      if (source.includes("\0") && (!script || source.includes("\uFFFD"))) {
+      if ((manifest || config) && source.includes("\0")) {
         coverage.skipped.push({ file, reason: "binary source" });
         continue;
       }
-      let matches;
-      if (python) {
-        const parser = fileURLToPath(
-          new URL("./python_adapter.py", import.meta.url),
-        );
-        const result = spawnSync("python3", ["-I", "-S", parser], {
-          input: source,
-          encoding: "utf8",
-          timeout: 5000,
-        });
-        if (result.status !== 0) {
-          coverage.skipped.push({
-            file,
-            reason: "Python parser unavailable or failed",
-          });
-          continue;
-        }
-        matches = JSON.parse(result.stdout)?.map((f) => ({ file, ...f }));
-      } else {
-        if (config) matches = configuration(file, source);
-        else if (manifest) matches = dependencies(file, source);
-        else matches = go ? analyzeGo(file, source) : analyze(file, source);
-      }
+      const { findings: matches, reason } = manifest || config
+        ? { findings: config ? configuration(file, source) : dependencies(file, source), reason: "syntax error" }
+        : analyzeSource(file, source);
       if (!matches) {
-        coverage.skipped.push({ file, reason: "syntax error" });
+        coverage.skipped.push({ file, reason });
         continue;
       }
       coverage.analyzed++;
@@ -144,11 +131,24 @@ export function scan(root, { explainCoverage = false } = {}) {
         const id = createHash("sha256")
           .update(key + "/" + occurrence)
           .digest("hex");
-        findings.push({ id, ...finding });
+        findings.push({
+          id, ...finding,
+          ...(dependency && { dependency: { ...dependency, source: file.slice(dependency.path.length + 1) } }),
+        });
       }
     }
   }
   walk("");
+  if (dependencyDepth) {
+    const packages = discoverNpm(root, dependencyDepth, coverage.skipped);
+    const priorAnalyzed = coverage.analyzed;
+    coverage.dependencies = { ecosystem: "npm", depth: dependencyDepth, packages: packages.length, analyzed: 0 };
+    for (const dependency of packages) {
+      if (dependencyLimit) break;
+      walk(dependency.path, [], dependency);
+    }
+    coverage.dependencies.analyzed = coverage.analyzed - priorAnalyzed;
+  }
   return { version: 1, adapter: "buoy-static-v1", coverage, findings };
 }
 
@@ -167,10 +167,23 @@ export function diff(before, after) {
         "Resolve skipped source files before comparing inventories.",
       );
   }
+  if ((before.coverage.dependencies?.depth ?? 0) !== (after.coverage.dependencies?.depth ?? 0))
+    throw Error("Compare inventories with the same dependency scan depth.");
   const previous = new Set(before.findings.map((f) => f.id));
   const current = new Set(after.findings.map((f) => f.id));
-  return {
+  const changes = {
     added: after.findings.filter((f) => !previous.has(f.id)),
     removed: before.findings.filter((f) => !current.has(f.id)),
   };
+  if (after.coverage.dependencies) {
+    const prior = new Map(before.findings.filter(f => f.dependency).map(f => [f.id, f]));
+    const provenance = ({ name, version, path, source, relationship, chain }) =>
+      JSON.stringify([name, version, path, source, relationship, chain.map(p => [p.name, p.version])]);
+    changes.dependencyUpdates = after.findings.flatMap(f => {
+      const previous = prior.get(f.id);
+      return previous && f.dependency && provenance(previous.dependency) !== provenance(f.dependency)
+        ? [{ before: previous, after: f }] : [];
+    });
+  }
+  return changes;
 }

@@ -1,5 +1,6 @@
 // Classify v1 observations at read time so saved inventories remain usable.
 function inventoryGroup(finding) {
+  if (finding.dependency) return "Inherited cryptography";
   if (finding.purpose === "dependency") return "Dependency evidence";
   const path = "/" + finding.file.replaceAll("\\", "/").toLowerCase();
   if (
@@ -29,6 +30,7 @@ function inventoryCounts(findings) {
     Configuration: 0,
     "Other source": 0,
   };
+  if (findings.some(f => f.dependency)) counts["Inherited cryptography"] = 0;
   for (const finding of findings) counts[inventoryGroup(finding)]++;
   return counts;
 }

@@ -20,6 +20,7 @@ jobs:
       - name: Scan and report
         env:
           BUOY_ORIGIN: ${{ vars.BUOY_ORIGIN }}
+          BUOY_INCLUDE_DEPENDENCIES: ${{ vars.BUOY_INCLUDE_DEPENDENCIES }}
           BUOY_REPO_KEY: ${{ secrets.BUOY_REPO_KEY }}
         run: |
           set -euo pipefail
@@ -27,11 +28,19 @@ jobs:
           checkout="$GITHUB_WORKSPACE"
           cd "$RUNNER_TEMP"
           status=success
-          npx --yes bjbuoy@0.2.0 scan "$checkout" --format json --output "$inventory" || status=failed
+          version=0.3.0
+          scan_options=()
+          if [[ "$BUOY_INCLUDE_DEPENDENCIES" == true ]]; then
+            scan_options+=(--include-dependencies)
+            (cd "$checkout" && npm ci --ignore-scripts --no-audit --no-fund) || status=failed
+          fi
+          if [[ "$status" == success ]]; then
+            npx --yes "bjbuoy@$version" scan "$checkout" "${scan_options[@]}" --format json --output "$inventory" || status=failed
+          fi
           if [[ "$status" == success ]] && ! jq -e '.coverage.skipped == []' "$inventory" >/dev/null; then status=failed; fi
-          jq -n --arg repository "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" --arg status "$status" \
+          jq -n --arg repository "$GITHUB_REPOSITORY" --arg revision "$GITHUB_SHA" --arg status "$status" --arg version "$version" \
             --argjson run "$GITHUB_RUN_NUMBER" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
-            '{repository:$repository,revision:$revision,status:$status,run:$run,attempt:$attempt,version:"0.2.0"}' > buoy-run.json
+            '{repository:$repository,revision:$revision,status:$status,run:$run,attempt:$attempt,version:$version}' > buoy-run.json
           if [[ "$status" == success ]]; then
             jq --slurpfile report "$inventory" '.inventory=$report[0]' buoy-run.json > buoy-complete.json
             mv buoy-complete.json buoy-run.json

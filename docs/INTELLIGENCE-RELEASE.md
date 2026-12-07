@@ -13,7 +13,7 @@ node src/cli.mjs readiness examples/etag/inventory.json
 node src/cli.mjs assessment examples/etag/inventory.json --revision 9b1e3e41df31cda4080833c187120b91a7ce8327 --output ./etag-assessment
 ```
 
-The PR command compares changed JavaScript and TypeScript blobs and withholds removals when coverage is incomplete. Add --fail-on-additions for enforcement. The package review uses two curated OSV records for node-forge, handles prereleases and identifies stale snapshots. The refresh script requests only the two public advisory IDs. The report directory contains private HTML, JSON and CycloneDX 1.6 files. Add --pdf if Python 3 and ReportLab are installed. Local migration decisions use the migration-review command and can be included with --reviews. Use the same source inventory when recording and exporting decisions.
+The PR command compares changed JavaScript, TypeScript, Python, Go, Java, Kotlin and Swift blobs and withholds removals when coverage is incomplete. Add --fail-on-additions for enforcement. Package review accepts npm package-lock JSON and CycloneDX JSON with package URLs. The bundled OSV snapshot covers selected npm, PyPI and Go advisories. Supply `--feed reviewed-osv.json` for other reviewed records, including Maven or Swift package identities. Unsupported version schemes and conflicting version evidence require verification. The refresh script requests only the curated public advisory IDs. The report directory contains private HTML, JSON and CycloneDX 1.6 files. Add --pdf if Python 3 and ReportLab are installed. Local migration decisions use the migration-review command and can be included with --reviews. Use the same source inventory when recording and exporting decisions.
 
 ## Hosted rollout
 

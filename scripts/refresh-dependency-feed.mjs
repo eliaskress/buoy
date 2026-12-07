@@ -2,7 +2,7 @@ import {writeFileSync,renameSync,rmSync} from "node:fs";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 // Curated public IDs only. No repository or package inventory enters the request.
-const ids=["GHSA-cfm4-qjh2-4765","GHSA-x4jg-mjrx-434g"];
+const ids=["GHSA-cfm4-qjh2-4765","GHSA-x4jg-mjrx-434g","GO-2024-3321","PYSEC-2026-36"];
 const advisories=[];
 for(const id of ids){
   const r=await fetch("https://api.osv.dev/v1/vulns/"+id,{redirect:"error",signal:AbortSignal.timeout(15000)});

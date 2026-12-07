@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { catalog, matchAdvisories } from "./advisories.mjs";
+import { catalogHistory, matchAdvisories } from "./advisories.mjs";
 import { RequestError } from "./store.mjs";
 
 export async function initializeSignal(db) {
@@ -16,15 +16,10 @@ export async function initializeSignal(db) {
     ALTER TABLE signal_events ADD COLUMN IF NOT EXISTS review jsonb;
     CREATE INDEX IF NOT EXISTS signal_event_lookup ON signal_events(workspace,repository,advisory,id DESC);
   `);
-  for (const entry of catalog) {
-    if (
-      !(
-        await db.query("SELECT 1 FROM signal_catalog WHERE id=$1 LIMIT 1", [
-          entry.id,
-        ])
-      ).rows.length
-    )
-      await publish(db, { ...entry, status: "published", ruleVersion: 1 });
+  for (const entry of catalogHistory) {
+    const previous = catalogHistory.find(item => item.id === entry.id && item.revision === entry.revision - 1);
+    const knownPrevious = previous && { ...previous, status: "published", ruleVersion: 1 };
+    await publish(db, { ...entry, status: "published", ruleVersion: 1 }, { knownPrevious });
   }
 }
 
@@ -91,7 +86,7 @@ export function advisoryTransition(report, entry, prior) {
   if (!active && !prior?.active) return;
   const evidence = locations
     .map((l) =>
-      JSON.stringify([l.file, l.library, l.method, l.purpose, l.algorithm]),
+      JSON.stringify([l.file, l.library, l.method, l.purpose, l.algorithm, ...(l.dependency ? [l.dependency] : [])]),
     )
     .sort();
   const fingerprint = createHash("sha256")
@@ -151,7 +146,7 @@ async function assessSnapshot(tx, report, entry) {
   );
 }
 
-export async function publish(db, input) {
+export async function publish(db, input, seed = null) {
   const entry = validate(input);
   return db.transaction(async (tx) => {
     await tx.exec("LOCK TABLE signal_catalog IN EXCLUSIVE MODE");
@@ -162,6 +157,8 @@ export async function publish(db, input) {
       )
     ).rows[0]?.entry;
     if (latest && isDeepStrictEqual(latest, entry)) return { changed: false };
+    // Apply bundled revisions only when the workspace still uses the bundled predecessor.
+    if (seed && !isDeepStrictEqual(latest, seed.knownPrevious)) return { changed: false };
     if (
       entry.revision !== (latest?.revision ?? 0) + 1 ||
       (!latest && entry.status === "withdrawn")

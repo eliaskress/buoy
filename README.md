@@ -1,6 +1,6 @@
 # buoy.
 
-## Know what keeps you afloat.
+## Know the cryptography you use. Even the cryptography you didn’t write.
 
 Cryptographic discovery, intelligence and continuous monitoring for modern software.
 
@@ -22,6 +22,14 @@ npx bjbuoy scan .
 
 Use Node.js 22 or later. Python sources also require Python 3. For a cryptographic bill of materials, add `--format cbom`. Source files stay on your machine during a local scan.
 
+To include inherited cryptography in an installed npm project, use:
+
+```sh
+npx --yes bjbuoy@0.3.0 scan . --include-dependencies
+```
+
+Buoy follows your npm lockfile to installed runtime packages and reports inherited calls with package versions and dependency paths. This mode requires a current npm v2/v3 lockfile, defaults to depth four, and reports when files or packages were skipped. See the [coverage guide](docs/COVERAGE.md#installed-npm-dependencies) for supported inputs and limits.
+
 ### Hosted monitoring
 
 Buoy Open Source is free forever. Buoy Cloud launch pricing is $29 per workspace per month for ten enrolled repositories, plus $3 per month for each additional repository the workspace owner approves. Prices are in USD before tax. Hosted monitoring is in pilot. CI runs the scans and sends Buoy inventory metadata, including repository identifiers, paths, lines and detected operations. Source files stay in CI.
@@ -38,7 +46,7 @@ node src/cli.mjs scan /path/to/repository
 node src/cli.mjs monitor /path/to/repository .buoy/dashboard
 ```
 
-Open `.buoy/dashboard/index.html` in a browser. Select **Scan source files** to inspect individual JavaScript or TypeScript files directly on your device, or **Open scan** for a previously exported inventory. **Export JSON** saves the current inventory. The monitor checks the source every 30 seconds, saves changed inventories in embedded PostgreSQL and atomically replaces the dashboard after each successful scan. Refresh the page to see the latest check. Ctrl-C stops monitoring. Use a private output directory outside the scanned source, or an excluded directory such as `.buoy`. Add `--once` for a scheduled job. The dashboard works directly from disk.
+Open `.buoy/dashboard/index.html` in a browser. Select **Scan source files** to inspect individual JavaScript, TypeScript, Go, Java, Kotlin and Swift files directly on your device. The HTTP(S) dashboard also scans Python locally with a bundled WebAssembly runtime. Use **Open scan** to import a CLI inventory. **Export JSON** saves the current inventory. The monitor checks the source every 30 seconds, saves changed inventories in embedded PostgreSQL and atomically replaces the dashboard after each successful scan. Refresh the page to see the latest check. Ctrl-C stops monitoring. Use a private output directory outside the scanned source, or an excluded directory such as `.buoy`. Add `--once` for a scheduled job. The dashboard works directly from disk.
 
 ### Inspect and export
 
@@ -74,6 +82,9 @@ The composite action in `action.yml` scans the checkout, exposes the normalized 
 | Input | Evidence |
 | --- | --- |
 | JavaScript / TypeScript | Compiler-bound Node crypto imports, aliases and common CommonJS bindings. Selected Web Crypto, JOSE, JWT, CryptoJS and forge calls. Literal algorithms and unresolved calls are distinguished. |
+| React Native | Selected Expo Crypto and QuickCrypto calls in JavaScript and TypeScript. |
+| Android | Selected JCA/JCE calls in Java and Kotlin, including explicit AndroidKeyStore selection. |
+| iOS | Selected CryptoKit and Security calls in Swift. |
 | Python | Isolated Python AST analysis for hashlib, hmac and selected cryptography, PyCryptodome, PyJWT, OpenSSL and TLS APIs. Explicit imports and aliases are supported. |
 | Go | Token-based analysis of selected standard library crypto constructors and functions, including import aliases. |
 | Dependency manifests | Selected direct declarations and npm, pnpm, Yarn, Pipenv, Poetry, uv and Go lockfile records. |
@@ -91,6 +102,8 @@ The CLI and dashboard group observations by application source, scripts/tests, g
 Copy [.github/workflows/key-validation.yml](.github/workflows/key-validation.yml) into the same directory in your repository. To block merges, require **Buoy key validation** in your branch rules. The check reads Git blobs locally and annotates the affected line. It needs read access to the repository and runs without a Buoy account or repository key.
 
 For example, a 64-character string can still contain a non-hexadecimal character. Replacing a full hex check with a length check before `Buffer.from(key, "hex")` can silently truncate the decoded key. Buoy compares the PR head with its merge base and flags the loss of a recognized guard. This first rule covers direct hex decoding of named key variables or key-handling functions in JavaScript and TypeScript. It recognizes inline anchored 64-hex regex guards that throw or return. Moving validation into a helper can require human review. A passing check covers this rule only.
+
+Use `buoy pr-inventory <base-sha> <head-sha>` to compare cryptographic observations in changed JavaScript, TypeScript, Python, Go, Java, Kotlin and Swift files. Install Python 3 for Python coverage. Add `--fail-on-additions` to require review whenever Buoy detects a new observation. The report lists unassessed files and withholds removals when coverage is incomplete. It also calls out newly observed MD5 or SHA-1 digests and explicit AES-ECB selections where supported. Use `--fail-on-regressions` to require review for those signals.
 
 ### Alert on a production commit without a scan
 

@@ -20,12 +20,16 @@ try {
       revision:{type:"string"}, "snapshot-date":{type:"string"}, pdf:{type:"boolean"},
       policy: { type: "string" },
       catalog: { type: "string" },
+      feed: { type: "string" },
       "fail-on": { type: "string" },
       "upload-findings": { type: "boolean" },
       "explain-coverage": { type: "boolean" },
+      "include-dependencies": { type: "boolean" },
+      "dependency-depth": { type: "string" },
       once: { type: "boolean" },
       format: { type: "string", default: "text" },
       "fail-on-additions": { type: "boolean" },
+      "fail-on-regressions": { type: "boolean" },
     },
   });
   if (command === "auth" && args.length === 1) {
@@ -61,12 +65,14 @@ try {
     console.log("Private assessment saved to "+values.output);
   } else if (command === "dependency-review" && args.length === 1) {
     const {dependencyReview}=await import("./dependency-review.mjs");
-    console.log(JSON.stringify(dependencyReview(JSON.parse(readFileSync(args[0],"utf8"))),null,2));
+    const feed = values.feed ? JSON.parse(readFileSync(values.feed, "utf8")) : undefined;
+    console.log(JSON.stringify(dependencyReview(JSON.parse(readFileSync(args[0],"utf8")), undefined, feed),null,2));
   } else if (command === "pr-inventory" && args.length === 2) {
     const {inventoryChanges}=await import("./pr-check.mjs");
     const result=inventoryChanges(...args);
     console.log(JSON.stringify(result,null,2));
-    if(values["fail-on-additions"] && result.added.length) process.exitCode=1;
+    if ((values["fail-on-additions"] && result.added.length) ||
+        (values["fail-on-regressions"] && result.regressions.length)) process.exitCode = 1;
   } else if (command === "readiness" && args.length === 1) {
     const { readiness } = await import("./readiness.mjs");
     console.log(JSON.stringify(readiness(JSON.parse(readFileSync(args[0],"utf8"))),null,2));
@@ -86,7 +92,7 @@ try {
     );
   else if (!command || command === "help")
     console.log(
-      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--explain-coverage] [--format text|json|sarif|html|cbom|policy]\nbuoy migration-review inventory.json --reviews directory --finding id --owner team --status planned|in-progress|exception|verified --reason text\nbuoy assessment inventory.json --output new-directory [--revision sha] [--snapshot-date YYYY-MM-DD] [--pdf]\nbuoy dependency-review package-lock.json\nbuoy pr-inventory <base-sha> <head-sha> [--fail-on-additions]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy advisories inventory.json\nbuoy readiness inventory.json\nbuoy rescore inventory.json\nbuoy version",
+      "buoy.\nKnow what keeps you afloat.\n\nbuoy scan [directory] [--explain-coverage] [--include-dependencies [--dependency-depth 1-8]] [--format text|json|sarif|html|cbom|policy]\nbuoy migration-review inventory.json --reviews directory --finding id --owner team --status planned|in-progress|exception|verified --reason text\nbuoy assessment inventory.json --output new-directory [--revision sha] [--snapshot-date YYYY-MM-DD] [--pdf]\nbuoy dependency-review <package-lock.json|bom.json> [--feed reviewed-osv.json]\nbuoy pr-inventory <base-sha> <head-sha> [--fail-on-additions|--fail-on-regressions]\nbuoy check-pr <base-sha> <head-sha>\nbuoy diff previous.json current.json [--fail-on-additions]\nbuoy monitor <repository> <private-output-directory> [--once]\nbuoy sync <directory> <repository> <revision>\nbuoy auth login|logout\nbuoy advisories inventory.json\nbuoy readiness inventory.json\nbuoy rescore inventory.json\nbuoy version",
     );
   else if (command === "sync" && args.length === 3) {
     const { sync } = await import("./sync.mjs");
@@ -99,7 +105,14 @@ try {
     args.length <= 1 &&
     ["json", "sarif", "text", "html", "cbom", "policy"].includes(values.format)
   ) {
-    const report = scan(args[0] ?? ".", { explainCoverage: values["explain-coverage"] });
+    if (values["dependency-depth"] !== undefined &&
+        (!values["include-dependencies"] || !/^[1-8]$/.test(values["dependency-depth"]))) {
+      throw Error("Use --dependency-depth 1–8 with --include-dependencies.");
+    }
+    const report = scan(args[0] ?? ".", {
+      explainCoverage: values["explain-coverage"],
+      dependencyDepth: values["include-dependencies"] ? Number(values["dependency-depth"] ?? 4) : 0,
+    });
     const selected = values.policy
       ? policies.filter((p) => p.id === values.policy)
       : policies;
@@ -136,6 +149,11 @@ try {
       output(page.replace('id="initial">null', () => 'id="initial">' + data));
     } else if (values.format === "text") {
       output(report.coverage.analyzed + " files analyzed");
+      if (report.coverage.dependencies) {
+        output("First-party observations:", report.findings.filter(f => !f.dependency && f.purpose !== "dependency").length);
+        output("Inherited observations:", report.findings.filter(f => f.dependency).length);
+        output("Review candidates:", reviews.length);
+      }
       for (const [group, count] of Object.entries(
         groups.inventoryCounts(report.findings),
       ))
@@ -145,6 +163,7 @@ try {
           JSON.stringify(f.file) + ":" + f.line,
           f.method,
           f.algorithm ?? f.evidence,
+          ...(f.dependency ? [f.dependency.chain.map(({ name, version }) => name + "@" + version).join(" > ")] : []),
         );
       output("Coverage", JSON.stringify(report.coverage));
     } else if (values.format === "json")

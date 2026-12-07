@@ -1,7 +1,7 @@
 import {cloudPlan} from "../src/cloud-pricing.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { browserBundle } from "../src/browser-build.mjs";
+import { browserBundle, pythonAsset, pythonAssetNames } from "../src/browser-build.mjs";
 import { dashboardTemplate } from "../src/dashboard-template.mjs";
 
 import {writePublicCatalog} from "./public-catalog.mjs";
@@ -40,3 +40,5 @@ if(process.argv.includes("--bluejetty")){
 }
 writeFileSync(join(dir,"onboarding.html"),onboarding);
 writeFileSync(join(dir,"buoy-browser.js"),browserBundle());
+mkdirSync(join(dir, "buoy-python"), { recursive: true });
+for (const name of pythonAssetNames) writeFileSync(join(dir, "buoy-python", name), pythonAsset(name));

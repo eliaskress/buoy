@@ -2,7 +2,7 @@
 
 | Acceptance area | Local evidence | Remaining release work |
 | --- | --- | --- |
-| Repository scanner | JS/TS, Python and Go positive and negative fixtures. Manifest evidence, offline run, line-stable diff and skip handling. | Wider library/configuration coverage, cross-file analysis, additional lockfile variants, incremental scan cache and independent labeled corpus. |
+| Repository scanner | Positive and negative fixtures for JS/TS, React Native, Python, Go, Java, Kotlin and Swift. Manifest evidence, offline run, line-stable diff and skip handling. | Wider library/configuration coverage, cross-file analysis, additional lockfile variants, incremental scan cache and independent labeled corpus. |
 | Reports | JSON, SARIF, CycloneDX 1.6 validation, CBOM metadata import and round-trip, source-aware policy review, searchable HTML with baseline comparison. | Customer policy packs, exception management, broader CBOM import coverage and expanded SARIF validation. |
 | Monitoring | Running file-based monitor, atomic reports, PostgreSQL history and restart persistence. | Hosted notifications, assignment and migration workflow. |
 | Workspace service | Scoped keys, workspace isolation, immutable revisions, replay checks, authenticated sync and retrieval. | Hosted identity onboarding, operational hardening and externally verified deployment. |
@@ -24,11 +24,13 @@ The regression suite verifies individual evidence and isolation behaviors. Its a
 
 ## Local acceptance evidence
 
-The 16-file hand-labeled regression corpus produced nine expected observations, zero additional observations and zero missed observations. The unit and integration suite also exercises the portable browser parser against the CLI, policy exports, tenant isolation, idempotent synchronization, incomplete scan preservation and workspace persistence across database restarts. A freshly packed tarball installed into an empty npm cache in offline mode and emitted a CycloneDX 1.6 BOM from a Python fixture. Network-bound release checks require a host that permits loopback listening and outbound HTTPS.
+Run `node scripts/benchmark.mjs` to measure observation coverage against the authored fixtures. The unit and integration suite also exercises browser and CLI parity on mixed-language fixtures, including the Python WebAssembly worker, cross-language PR inventory, assessment and CycloneDX exports, and hosted alert queuing against a local database. Network-bound release checks require a host that permits loopback listening and outbound HTTPS.
 
-## Publish version 0.1.0
+Before advertising full feature parity, complete the common cryptographic operation matrix, extend language-specific guard rules, add reviewed dependency data for more ecosystems and run a real-browser check of the mixed-language file picker and Python worker. After publishing the scanner, update the pinned CI workflows and confirm an unattended hosted scan, a change alert and an advisory match with a mixed-language sandbox repository.
 
-The public distribution name is `bjbuoy`. Run `bash scripts/release.sh` in a clean standalone Buoy checkout with Node.js 22+, npm publishing access and GitHub CLI access as eliaskress. The release publishes to eliaskress/buoy, waits for the verification workflow, publishes the tested archive to npm, verifies the public package integrity and npx command, then deploys the branded static site with GitHub Pages. A retry checks an existing version against the locally packed archive. The static site starts with an empty inventory and scans selected JavaScript and TypeScript files in the browser.
+## Publish a release
+
+The public distribution name is `bjbuoy`. Run `bash scripts/release.sh` in a clean standalone Buoy checkout with Node.js 22+, npm publishing access and GitHub CLI access as eliaskress. The release publishes to eliaskress/buoy, waits for the verification workflow, publishes the tested archive to npm, verifies the public package integrity and npx command, then deploys the branded static site with GitHub Pages. A retry checks an existing version against the locally packed archive. The static site starts with an empty inventory and scans selected source files in the browser using the language coverage listed in the coverage matrix.
 
 After editing the dashboard template, shared groups or logo, regenerate the directly served page with `node --input-type=module -e 'import {dashboardTemplate} from "./src/dashboard-template.mjs"; import {writeFileSync} from "node:fs"; writeFileSync("web/index.html", dashboardTemplate())'`. The test suite checks this page against the packaged template.
 

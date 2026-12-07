@@ -1,5 +1,5 @@
 import { dashboardTemplate } from "./dashboard-template.mjs";
-import { browserBundle } from "./browser-build.mjs";
+import { browserBundle, pythonAsset } from "./browser-build.mjs";
 import { assessHost } from "./tls.mjs";
 import { cbom, policies } from "./exports.mjs";
 import { randomUUID } from "node:crypto";
@@ -39,6 +39,16 @@ export function api(
             "x-content-type-options": "nosniff",
           },
         });
+      if (path.startsWith("/buoy-python/") && request.method === "GET") {
+        const name = path.slice("/buoy-python/".length);
+        const asset = pythonAsset(name);
+        if (asset) return new Response(asset, {
+          headers: {
+            "content-type": name.endsWith(".mjs") ? "text/javascript" : name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream",
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
       if (path === "/" && request.method === "GET")
         return new Response(
           dashboardTemplate().replace(

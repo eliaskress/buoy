@@ -22,7 +22,7 @@ function classify(f) {
   ).map((a) => a.id);
   if (ids.includes("nist-pqc-signatures")) return "classical signature";
   if (ids.includes("nist-pqc-establishment")) return "classical key agreement";
-  if (/^(sha-?[1235]|md5$|aes-|chacha20-|hmac$|hs256$)/.test(a))
+  if (/^(?:sha-?(?:1|224|256|384|512)|sha3[_-](?:256|512)|md5|aes(?:-[a-z0-9-]+)?|chacha20(?:-poly1305)?|hmac(?:sha(?:1|256|384|512))?|hs256)$/.test(a))
     return "symmetric or digest evidence";
   return "needs context";
 }

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { analyze } from "../src/analyze.mjs";
 import { catalog, matchAdvisories } from "../src/advisories.mjs";
 import { migrate } from "../hosted/db.mjs";
@@ -8,6 +10,9 @@ import { reviewBaselines } from "../hosted/advisories.mjs";
 import { enroll, ingest } from "../hosted/monitor.mjs";
 import { database, createWorkspace } from "../src/store.mjs";
 import { dispatch } from "../api/buoy.js";
+import { scan } from "../src/inventory.mjs";
+import { exportAssessment } from "../src/assessment.mjs";
+import { validateCbom } from "../src/validate-cbom.mjs";
 
 const sample = JSON.parse(readFileSync(new URL("../examples/etag/inventory.json",import.meta.url)));
 test("legacy CommonJS namespace calls require a stable, unescaped binding", () => {
@@ -27,6 +32,56 @@ test("guidance remains scoped to observed purposes and operations", () => {
   assert.equal(run("ed25519","signature")[0].id,"nist-pqc-signatures");
   assert.equal(run(null,"dependency").length,0);
   assert.equal(run("ecdh","deriveKey")[0].id,"nist-pqc-establishment");
+});
+
+test("equivalent signature evidence survives assessment, CBOM export and hosted monitoring", async t => {
+  const root = mkdtempSync(join(tmpdir(), "buoy-parity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sources = {
+    "android.java": 'import java.security.Signature; class Crypto { void scan() throws Exception { Signature.getInstance("SHA256withRSA"); } }',
+    "android.kt": 'import java.security.Signature\nfun scan() { Signature.getInstance("SHA256withECDSA") }',
+    "app.tsx": 'import { createSign } from "react-native-quick-crypto"; createSign("RSA-SHA256")',
+    "ios.swift": 'import Security\nlet signature = SecKeyCreateSignature(key, .rsaSignatureMessagePKCS1v15SHA256, data, nil)',
+    "server.go": 'package sample\nimport "crypto/rsa"\nfunc scan() { rsa.SignPSS(reader, key, hash, digest, nil) }',
+    "server.js": 'import { createSign } from "node:crypto"; createSign("RSA-SHA256")',
+    "server.py": 'import jwt\njwt.encode(data, key, algorithm="RS256")',
+  };
+  const baseline = scan(root);
+  for (const [file, source] of Object.entries(sources)) writeFileSync(join(root, file), source);
+  const inventory = scan(root);
+  assert.deepEqual(inventory.coverage.skipped, []);
+  const reportDir = join(root, "assessment");
+  exportAssessment(JSON.stringify(inventory), reportDir);
+  const assessment = JSON.parse(readFileSync(join(reportDir, "assessment.json"), "utf8"));
+  const advisory = assessment.guidance.find(entry => entry.id === "nist-pqc-signatures");
+  const files = Object.keys(sources);
+  assert.deepEqual(advisory.locations.map(row => row.file), files);
+  assert.equal(advisory.locations[0].algorithm, "sha256withrsa");
+  assert.equal(advisory.locations[0].purpose, "signature configuration");
+  assert.deepEqual(assessment.readiness.groups["classical signature"].map(row => row.file), files);
+  assert.deepEqual(assessment.policies.map(row => row.file), files);
+  assert.deepEqual(assessment.migration.find(row => row.file === "app.tsx").runtimeOptions, []);
+  assert.ok(validateCbom(JSON.parse(readFileSync(join(reportDir, "cbom.json"), "utf8"))));
+  const db = await database();
+  t.after(() => db.close());
+  await migrate(db);
+  const org = await createWorkspace(db, "parity");
+  const repository = "fixture/parity";
+  const { id, key } = await enroll(db, org.id, repository, "test@example.invalid", 1);
+  await db.query("INSERT INTO monitor_advisory_settings(monitor) VALUES($1)", [id]);
+  const submit = (run, inventory) => ingest(db, key, {
+    repository, run, revision: String(run).repeat(40), attempt: 1, version: "0.2.0", status: "success", inventory,
+  }, async () => true);
+  await submit(1, baseline);
+  await reviewBaselines(db);
+  await submit(2, inventory);
+  await reviewBaselines(db);
+  await reviewBaselines(db);
+  const { rows } = await db.query("SELECT event,body FROM monitor_mail WHERE monitor=$1 ORDER BY event", [id]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].event, "2/1");
+  assert.match(rows[1].event, /^advisory\/nist-pqc-signatures\/2\//);
+  for (const file of files) assert.ok(rows[1].body.includes(file + ":"));
 });
 
 test("opted-in unchanged baselines receive each new advisory revision once", async t => {

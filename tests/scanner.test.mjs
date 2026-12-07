@@ -175,16 +175,60 @@ test("Python cryptography objects, JWT parameters and TLS contexts are different
   );
 });
 test("offline browser parser and CLI agree on findings and fingerprints", async (t) => {
-  const { browserBundle } = await import("../src/browser-build.mjs");
+  const { browserBundle, pythonAsset, pythonAssetNames } = await import("../src/browser-build.mjs");
   const { runInNewContext } = await import("node:vm");
-  const box = { TextEncoder, crypto: globalThis.crypto };
-  runInNewContext(browserBundle(), box);
+  const { Worker } = await import("node:worker_threads");
   const root = mkdtempSync(join(tmpdir(), "buoy-browser-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  const assets = mkdtempSync(join(tmpdir(), "buoy-browser-python-"));
+  t.after(() => rmSync(assets, { recursive: true, force: true }));
+  for (const name of pythonAssetNames) writeFileSync(join(assets, name), pythonAsset(name));
+  const workerPath = join(assets, "worker-bridge.mjs");
+  writeFileSync(workerPath, `
+import { parentPort } from "node:worker_threads";
+globalThis.postMessage = value => parentPort.postMessage(value);
+await import("./python-worker.mjs");
+parentPort.on("message", data => globalThis.onmessage({ data }));
+`);
+  class TestWorker {
+    constructor(url) {
+      assert.equal(url.href, "https://fixture.invalid/buoy-python/python-worker.mjs");
+      this.worker = new Worker(workerPath);
+      this.worker.on("message", data => this.onmessage?.({ data }));
+      this.worker.on("error", error => this.onerror?.(error));
+      t.after(() => this.worker.terminate());
+    }
+    postMessage(data) { this.worker.postMessage(data); }
+    terminate() { return this.worker.terminate(); }
+  }
+  const box = {
+    TextEncoder, TextDecoder, atob, performance, crypto: globalThis.crypto,
+    Worker: TestWorker, URL, setTimeout, clearTimeout,
+    document: { currentScript: { src: "https://fixture.invalid/buoy-browser.js" } },
+  };
+  box.window = box;
+  runInNewContext(browserBundle(), box, { contextCodeGeneration: { strings: false, wasm: true } });
   const source =
     "import c from 'crypto'; c.createHash('sha256'); c.createHash(userInput);";
   writeFileSync(join(root, "index.js"), source);
-  const result = await box.scanBuoyFiles([new File([source], "index.js")]);
+  const reactNative = "import * as Expo from 'expo-crypto'; Expo.digest(Expo.CryptoDigestAlgorithm.SHA256, bytes);";
+  writeFileSync(join(root, "App.tsx"), reactNative);
+  const go = 'package sample\nimport "crypto/rand"\nfunc sample() { rand.Read(data) }';
+  writeFileSync(join(root, "digest.go"), go);
+  const sources = {
+    "Digest.java": 'import java.security.MessageDigest; class Digest { void run() { MessageDigest.getInstance("SHA-256"); } }',
+    "Digest.kt": 'import java.security.MessageDigest as Hash\nfun run() { Hash.getInstance("SHA-256") }',
+    "Digest.swift": "import CryptoKit\nlet digest = SHA256.hash(data: bytes)",
+    "digest.py": "import hashlib\nhashlib.sha256(bytes)",
+    "broken.py": "def invalid(:",
+  };
+  for (const [name, contents] of Object.entries(sources)) writeFileSync(join(root, name), contents);
+  const result = await box.scanBuoyFiles([
+    new File([source], "index.js"),
+    new File([reactNative], "App.tsx"),
+    new File([go], "digest.go"),
+    ...Object.entries(sources).map(([name, contents]) => new File([contents], name)),
+  ]);
   assert.deepEqual(JSON.parse(JSON.stringify(result)), scan(root));
 });
 test("lockfiles report dependency evidence independently of source usage", async () => {

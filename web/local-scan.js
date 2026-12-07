@@ -8,6 +8,7 @@ globalThis.scanBuoyFiles = async function (files) {
     findings: [],
   };
   const names = new Set();
+  let pythonUnavailable = false;
   for (const file of [...files].sort((a, b) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
   )) {
@@ -16,7 +17,10 @@ globalThis.scanBuoyFiles = async function (files) {
         "Use the CLI for files with identical names in different directories.",
       );
     names.add(file.name);
-    if (!/\.[cm]?[jt]sx?$/i.test(file.name)) {
+    const go = file.name.endsWith(".go");
+    const python = file.name.endsWith(".py");
+    const native = exports.mobileGrammar(file.name);
+    if (!go && !python && !native && !/\.[cm]?[jt]sx?$/i.test(file.name)) {
       report.coverage.unsupported++;
       continue;
     }
@@ -25,13 +29,32 @@ globalThis.scanBuoyFiles = async function (files) {
       continue;
     }
     const source = await file.text();
-    const matches = source.includes("\0")
-      ? null
-      : exports.analyze(file.name, source);
+    const binary = source.includes("\0") && (go || python || native || source.includes("\uFFFD"));
+    let matches = null;
+    let reason = binary ? "binary source" : "syntax error";
+    if (!binary) {
+      try {
+        if (python) {
+          reason = "Python parser unavailable or failed";
+          if (!pythonUnavailable) matches = (await browserPython(source))?.map(row => ({ file: file.name, ...row }));
+          if (baseURL?.protocol === "file:") reason = "Python browser scanning requires the HTTP(S) dashboard";
+        } else if (native) {
+          reason = native + " parser unavailable, timed out or could not parse source";
+          matches = (await browserNative(source, native))?.map(row => ({ file: file.name, ...row }));
+        } else {
+          matches = go ? exports.analyzeGo(file.name, source) : exports.analyze(file.name, source);
+        }
+      } catch {
+        if (python) {
+          pythonUnavailable = true;
+          if (baseURL?.protocol === "file:") reason = "Python browser scanning requires the HTTP(S) dashboard";
+        }
+      }
+    }
     if (!matches) {
       report.coverage.skipped.push({
         file: file.name,
-        reason: "unsupported source or syntax error",
+        reason,
       });
       continue;
     }

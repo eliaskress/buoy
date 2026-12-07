@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { database, createWorkspace } from "../src/store.mjs";
 import { localSignal } from "../src/signal-http.mjs";
 import { catalog } from "../src/advisories.mjs";
+import { currentCatalog, initializeSignal, publish } from "../src/signal.mjs";
 import { api } from "../src/service.mjs";
 import { readiness } from "../src/readiness.mjs";
 import { configuration } from "../src/configuration.mjs";
@@ -14,6 +15,21 @@ import { analyze } from "../src/analyze.mjs";
 const fixture = JSON.parse(
   readFileSync(new URL("../examples/etag/inventory.json", import.meta.url)),
 );
+test("bundled guidance seeds consecutive revisions and preserves editor changes", async t => {
+  const db = await database();
+  t.after(() => db.close());
+  await initializeSignal(db);
+  const active = async id => (await currentCatalog(db)).find(row => row.entry.id === id).entry;
+  const id = "nist-pqc-signatures";
+  const initial = await active(id);
+  assert.equal(initial.revision, 2);
+  await publish(db, { ...initial, revision: 3, action: "Workspace-specific review guidance." });
+  await initializeSignal(db);
+  assert.equal((await active(id)).action, "Workspace-specific review guidance.");
+  const { rows } = await db.query("SELECT revision FROM signal_catalog WHERE id=$1 ORDER BY revision", [id]);
+  assert.deepEqual(rows.map(row => row.revision), [1, 2, 3]);
+});
+
 test("publish, correct, review and withdraw against a stored snapshot", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "buoy-signal-")),
     db = await database();
