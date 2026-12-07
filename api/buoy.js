@@ -235,10 +235,17 @@ async function handle(req, db, env, send) {
     return reply(
       (
         await db.query(
-          `SELECT id,repo,state,successful,due, EXISTS(SELECT 1 FROM monitor_advisory_settings s WHERE s.monitor=m.id) AS advisory_alerts,
+          `SELECT m.id,m.repo,m.state,m.successful,m.due,
+           split_part(r.revision,'@',1) AS baseline_revision,
+           nullif(split_part(r.revision,'@',2),'') AS baseline_scanner_version,
+           r.inventory->'coverage'->'analyzed' AS baseline_analyzed,
+           r.inventory->'coverage'->'dependencies' AS baseline_dependencies,
+           EXISTS(SELECT 1 FROM monitor_advisory_settings s WHERE s.monitor=m.id) AS advisory_alerts,
            (SELECT count(*)::int FROM monitor_coverage c WHERE c.monitor=m.id AND c.deployed IS NOT NULL AND c.scanned IS NULL) AS deployments_without_scan,
            (SELECT revision FROM monitor_coverage c WHERE c.monitor=m.id AND c.deployed IS NOT NULL AND c.scanned IS NULL ORDER BY deployed DESC LIMIT 1) AS latest_unscanned_revision
-           FROM monitors m WHERE workspace=$1`,
+           FROM monitors m
+           LEFT JOIN reports r ON r.id=m.baseline AND r.workspace=m.workspace AND r.repository=m.repo
+           WHERE m.workspace=$1`,
           [user.workspace],
         )
       ).rows,
