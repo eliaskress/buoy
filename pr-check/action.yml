@@ -1,5 +1,5 @@
 name: Buoy PR check
-description: Check changed JavaScript and TypeScript files for weakened hex key validation
+description: Check JavaScript and TypeScript key validation and summarize cryptographic changes across supported PR source files
 inputs:
   base:
     description: Full base commit SHA
@@ -27,4 +27,4 @@ runs:
       run: |
         set -euo pipefail
         node "$BUOY_ACTION/../src/cli.mjs" pr-inventory "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/buoy-pr-inventory.json"
-        node -e 'const r=require(process.argv[1]);console.log("Buoy inventory: "+r.added.length+" added, "+r.removed.length+" removed, "+r.skipped.length+" unassessed files.");' "$RUNNER_TEMP/buoy-pr-inventory.json" >> "$GITHUB_STEP_SUMMARY"
+        node -e 'const r=require(process.argv[1]);console.log("Buoy inventory: "+r.added.length+" added, "+r.removed.length+" removed, "+r.skipped.length+" unassessed files, "+r.regressions.length+" regression review(s).");' "$RUNNER_TEMP/buoy-pr-inventory.json" >> "$GITHUB_STEP_SUMMARY"

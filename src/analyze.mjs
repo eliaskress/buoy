@@ -14,6 +14,16 @@ const operations = new Map([
   ["randomBytes", "random byte generation"],
   ["timingSafeEqual", "timing-safe comparison"],
 ]);
+const expoOperations = new Map([
+  ["getRandomBytes", "random byte generation"],
+  ["getRandomBytesAsync", "random byte generation"],
+  ["getRandomValues", "random byte generation"],
+  ["randomUUID", "random byte generation"],
+]);
+const expoDigests = new Map([
+  ["MD5", "md5"], ["SHA1", "sha-1"], ["SHA256", "sha-256"],
+  ["SHA384", "sha-384"], ["SHA512", "sha-512"],
+]);
 const algorithms = new Set([
   "sha1",
   "sha224",
@@ -27,6 +37,9 @@ const algorithms = new Set([
   "aes-256-gcm",
   "aes-256-cbc",
   "aes-128-cbc",
+  "aes-128-ecb",
+  "aes-192-ecb",
+  "aes-256-ecb",
   "chacha20-poly1305",
   "sha-1",
   "sha-256",
@@ -63,6 +76,8 @@ const cryptoModule = (node) =>
   [
     "crypto",
     "node:crypto",
+    "react-native-quick-crypto",
+    "expo-crypto",
     "crypto-js",
     "node-forge",
     "jsonwebtoken",
@@ -191,6 +206,16 @@ export function analyze(file, source) {
       (p) => ts.isPropertyAssignment(p) && p.name.text === key,
     )?.initializer;
   }
+  function expoDigest(node) {
+    if (!node || !ts.isPropertyAccessExpression(node)) return literal(node);
+    const parent = node.expression;
+    const root = ts.isPropertyAccessExpression(parent) ? parent.expression : parent;
+    const binding = bindings.get(checker.getSymbolAtLocation(root));
+    if (binding?.library !== "expo-crypto") return null;
+    const isEnum = binding.method === "CryptoDigestAlgorithm" && parent === root ||
+      !binding.method && parent !== root && parent.name.text === "CryptoDigestAlgorithm";
+    return isEnum ? expoDigests.get(node.name.text) : null;
+  }
   function visit(node) {
     if (ts.isCallExpression(node)) {
       let base = node.expression;
@@ -215,11 +240,25 @@ export function analyze(file, source) {
       const method = parts.join(".");
       let purpose, algorithm;
       const arg = node.arguments[0];
-      if (library === "node:crypto" && operations.has(method)) {
+      const nodeStyle = library === "node:crypto" || library === "react-native-quick-crypto";
+      let explicitOperation = false;
+      if (nodeStyle && operations.has(method)) {
         purpose = operations.get(method);
-      } else if (library === "node:crypto" && rules.has(method)) {
+        explicitOperation = true;
+      } else if (nodeStyle && rules.has(method)) {
         purpose = rules.get(method);
         algorithm = literal(arg);
+      } else if (library === "expo-crypto") {
+        if (method === "digest" || method === "digestStringAsync") {
+          purpose = "digest";
+          algorithm = expoDigest(arg);
+        } else if (method === "aesEncryptAsync" || method === "aesDecryptAsync") {
+          purpose = method === "aesEncryptAsync" ? "encryption" : "decryption";
+          algorithm = "aes-gcm";
+        } else if (expoOperations.has(method)) {
+          purpose = expoOperations.get(method);
+          explicitOperation = true;
+        }
       } else if (
         library === "Web Crypto" &&
         /^subtle\.(digest|encrypt|decrypt|sign|verify|generateKey|deriveBits|deriveKey)$/.test(
@@ -262,7 +301,7 @@ export function analyze(file, source) {
           algorithm,
           evidence: algorithm
             ? "explicit static usage"
-            : library === "node:crypto" && operations.has(method)
+            : explicitOperation
               ? "explicit API call"
               : "unresolved algorithm",
         });

@@ -1,4 +1,4 @@
-import {analyze} from "./analyze.mjs";
+import { analyzeSource, isSource } from "./source-adapter.mjs";
 import { execFileSync } from "node:child_process";
 import ts from "typescript";
 
@@ -83,14 +83,14 @@ export function inventoryChanges(base,head,cwd=process.cwd()){
   if(![base,head].every(s=>/^[0-9a-f]{40}$/.test(s))) throw Error("Two full commit SHAs required.");
   const git=(...args)=>execFileSync("git",args,{cwd,encoding:"utf8",timeout:30000,maxBuffer:16*1024*1024});
   const ancestor=git("merge-base",base,head).trim();
-  const paths=git("diff","--no-ext-diff","--no-renames","--name-only","-z",ancestor,head,"--").split("\0").filter(Boolean);
+  const changes=git("diff","--no-ext-diff","--name-status","-z","-M",ancestor,head,"--").split("\0");
   const added=[],removed=[],skipped=[];
   const read=(sha,path)=>{
     const record=git("--literal-pathspecs","ls-tree","-z",sha,"--",path);
     if(!record) return [];
     const match=/^100(?:644|755) blob ([0-9a-f]{40})\t/.exec(record);
     if(!match || Number(git("cat-file","-s",match[1]))>1024*1024) return null;
-    return analyze(path,git("cat-file","blob",match[1]));
+    return analyzeSource(path, git("cat-file", "blob", match[1])).findings;
   };
   function subtract(first,second){
     const key=f=>JSON.stringify([f.library,f.method,f.purpose,f.algorithm]);
@@ -98,11 +98,23 @@ export function inventoryChanges(base,head,cwd=process.cwd()){
     for(const f of second) counts.set(key(f),(counts.get(key(f))??0)+1);
     return first.filter(f=>{const k=key(f),n=counts.get(k)??0;if(!n)return true;counts.set(k,n-1);return false;});
   }
-  for(const path of paths){
-    if(!/\.[cm]?[jt]sx?$/i.test(path)){skipped.push(path);continue;}
-    const before=read(ancestor,path), after=read(head,path);
+  for(let i=0;i<changes.length-1;){
+    const status=changes[i++];
+    const previous=changes[i++];
+    const path=/^[RC]/.test(status)?changes[i++]:previous;
+    if(!isSource(path) || (status.startsWith("R") && !isSource(previous))){skipped.push(path);continue;}
+    const before=status.startsWith("C")?[]:read(ancestor,previous), after=read(head,path);
     if(!before || !after){skipped.push(path);continue;}
     added.push(...subtract(after,before));removed.push(...subtract(before,after));
   }
-  return {base:ancestor,head,added,removed:skipped.length?[]:removed,skipped,scope:"Changed JS/TS blobs up to 1 MiB. Removals withheld when coverage is incomplete."};
+  const regressions = added.flatMap(f => {
+    if (f.purpose === "digest" && ["md5", "sha1", "sha-1"].includes(f.algorithm)) {
+      return [{ ...f, rule: "legacy-digest", message: "Review the new digest use and confirm whether collision resistance is required." }];
+    }
+    if (/^aes(?:-\d+)?-ecb$/.test(f.algorithm ?? "")) {
+      return [{ ...f, rule: "ecb-mode", message: "Review the new explicit ECB cipher mode and confirm the intended cryptographic design." }];
+    }
+    return [];
+  });
+  return {base:ancestor,head,added,removed:skipped.length?[]:removed,regressions,skipped,scope:"Changed JS/TS, Python, Go, Kotlin, Java and Swift blobs up to 1 MiB. Removals withheld when coverage is incomplete."};
 }

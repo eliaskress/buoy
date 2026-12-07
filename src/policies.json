@@ -13,7 +13,7 @@
   },
   {
     "id": "pqc-readiness",
-    "version": "1.0",
+    "version": "1.1",
     "algorithms": [
       "rs256",
       "es256",
@@ -23,6 +23,8 @@
       "rsa-pss",
       "rsa-sha256",
       "ec",
+      "ecdsa",
+      "ecdh",
       "ed25519",
       "ed448",
       "x25519",

@@ -58,4 +58,28 @@ test("deployment receipts, matching historical scans, grace, isolation and alert
     headers:{authorization:"Bearer " + org.keys.admin}
   }),db,env,send);
   assert.equal((await overview.json())[0].deployments_without_scan,0);
+
+  const inherited = depth => ({
+    version: 1, adapter: "buoy-static-v1", findings: [],
+    coverage: {
+      analyzed: 1, unsupported: 0, excluded: 0, skipped: [],
+      dependencies: { ecosystem: "npm", depth, packages: 1, analyzed: 1 },
+    },
+  });
+  const fourth = "d".repeat(40), fifth = "e".repeat(40);
+  assert.equal((await scan(8, fourth, { inventory: inherited(4) })).status, 200);
+  assert.equal((await (await receipt(fifth)).json()).covered, false);
+  for (const extra of [
+    {},
+    { inventory: inherited(3) },
+    { inventory: { ...inherited(4), coverage: {
+      ...inherited(4).coverage, skipped: [{ file: "node_modules/pkg/index.js", reason: "syntax error" }],
+    } } },
+  ]) {
+    assert.equal((await scan(9, fifth, extra)).status, 422);
+    assert.equal((await (await receipt(fifth)).json()).covered, false);
+    assert.equal(Number((await db.query("SELECT run FROM monitors")).rows[0].run), 8);
+  }
+  assert.equal((await scan(9, fifth, { inventory: inherited(4) })).status, 200);
+  assert.equal((await (await receipt(fifth)).json()).covered, true);
 });

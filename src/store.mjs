@@ -1,4 +1,5 @@
 import { randomUUID, createHash, randomBytes } from "node:crypto";
+import { npmDirectory, npmName } from "./npm-inventory.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 export async function database(directory) {
@@ -74,6 +75,17 @@ export function normalize(input) {
     clean.coverage[key] = n;
   }
   clean.coverage.skipped = [];
+  const dependencies = input.coverage.dependencies;
+  if (dependencies !== undefined) {
+    if (dependencies?.ecosystem !== "npm" || !Number.isInteger(dependencies.depth) ||
+        dependencies.depth < 1 || dependencies.depth > 8 ||
+        !Number.isInteger(dependencies.packages) || dependencies.packages < 0 || dependencies.packages > 200 ||
+        !Number.isInteger(dependencies.analyzed) || dependencies.analyzed < 0 ||
+        dependencies.analyzed > clean.coverage.analyzed || dependencies.analyzed > 10000)
+      throw new RequestError(422, "Invalid dependency scan coverage.");
+    const { ecosystem, depth, packages, analyzed } = dependencies;
+    clean.coverage.dependencies = { ecosystem, depth, packages, analyzed };
+  }
   const ids = new Set();
   for (const f of input.findings) {
     if (
@@ -98,8 +110,7 @@ export function normalize(input) {
     )
       throw new RequestError(422, "Invalid observation.");
     ids.add(f.id);
-    clean.findings.push(
-      Object.fromEntries(
+    const finding = Object.fromEntries(
         [
           "id",
           "file",
@@ -110,8 +121,21 @@ export function normalize(input) {
           "algorithm",
           "evidence",
         ].map((k) => [k, f[k]]),
-      ),
     );
+    if (f.dependency !== undefined) {
+      const d = f.dependency;
+      const coordinate = part => npmName(part?.name) && part.name.length <= 214 &&
+        typeof part.version === "string" && /^[0-9][a-zA-Z0-9.+-]{0,79}$/.test(part.version);
+      if (!dependencies || !coordinate(d) || !npmDirectory(d.path) || typeof d.source !== "string" ||
+          !d.source || f.file !== d.path + "/" + d.source || d.source.split("/").some(x => !x || x === ".") ||
+          !Array.isArray(d.chain) || !d.chain.length || d.chain.length > dependencies.depth ||
+          !d.chain.every(coordinate) || d.chain.at(-1).name !== d.name || d.chain.at(-1).version !== d.version ||
+          d.relationship !== (d.chain.length === 1 ? "direct" : "transitive"))
+        throw new RequestError(422, "Invalid dependency provenance.");
+      const { name, version, path, source, relationship } = d;
+      finding.dependency = { name, version, path, chain: d.chain.map(({ name, version }) => ({ name, version })), relationship, source };
+    }
+    clean.findings.push(finding);
   }
   return clean;
 }

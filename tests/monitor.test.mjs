@@ -34,3 +34,21 @@ test("monitor atomically retains the last complete inventory and preserves revis
   await assert.rejects(monitor(repo, output, true), /Incomplete scan/);
   assert.equal(html(), before);
 });
+
+test("local monitoring preserves native observations and tracks changes", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "buoy-native-monitor-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, "repo");
+  const output = join(root, "workspace");
+  mkdirSync(repo);
+  const path = join(repo, "Crypto.swift");
+  writeFileSync(path, "import CryptoKit\nlet digest = Insecure.MD5.hash(data: bytes)\n");
+  await monitor(repo, output, true);
+  writeFileSync(path, "import CryptoKit\nlet digest = SHA256.hash(data: bytes)\n");
+  await monitor(repo, output, true);
+  const html = readFileSync(join(output, "index.html"), "utf8");
+  const context = JSON.parse(html.match(/id="context">([^<]*)</)[1]);
+  assert.equal(context.history.length, 2);
+  assert.equal(context.changes.added[0].algorithm, "sha-256");
+  assert.equal(context.changes.removed[0].algorithm, "md5");
+});

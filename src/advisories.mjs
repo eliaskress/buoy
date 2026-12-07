@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 
+import { matchesEvidence } from "./crypto-evidence.mjs";
+
 // Each entry describes evidence that Buoy can observe. Bump the revision for material guidance changes.
-export const catalog = [
+const initialCatalog = [
   {
     id: "nist-sha1-transition", revision: 1, title: "Review SHA-1 digest use",
     algorithms: ["sha1", "sha-1"], purposes: ["digest"], priority: "Investigate purpose",
@@ -41,11 +43,29 @@ export const catalog = [
   }
 ];
 
+// Retain published revisions so a new Signal workspace can seed the full history.
+const revisedPqcCriteria = {
+  "nist-pqc-signatures": {
+    purposes: ["signature","verification","sign","verify","signature configuration","signature key construction"],
+    confidence: "A signature API, configuration or key constructor identifies a migration candidate. Confirm runtime use, protocol and peer support.",
+  },
+  "nist-pqc-establishment": {
+    purposes: ["deriveBits","deriveKey","key agreement","key agreement configuration","configured SSH algorithm"],
+    confidence: "A key agreement API or configuration is visible. Runtime use, negotiation and data lifetime require verification.",
+  },
+};
+export const catalog = initialCatalog.map(entry => Object.hasOwn(revisedPqcCriteria, entry.id)
+  ? { ...entry, ...revisedPqcCriteria[entry.id], revision: 2 }
+  : entry);
+export const catalogHistory = [...initialCatalog, ...catalog.filter(entry => entry.revision === 2)];
+
 export function matchAdvisories(report, entries = catalog) {
   if (!Array.isArray(report?.findings)) throw Error("Expected a Buoy inventory with findings.");
   return entries.filter(entry=>entry.status!=="withdrawn").flatMap(({ algorithms, purposes, ...entry }) => {
-    const locations = report.findings.filter(f => algorithms.includes(f.algorithm) && purposes.includes(f.purpose))
-      .map(({ id, file, line, library, method, purpose, algorithm }) => ({ id, file, line, library, method, purpose, algorithm }));
+    const locations = report.findings.filter(f => matchesEvidence(f, algorithms, purposes))
+      .map(({ id, file, line, library, method, purpose, algorithm, dependency }) => ({
+        id, file, line, library, method, purpose, algorithm, ...(dependency && { dependency }),
+      }));
     return locations.length ? [{ ...entry, locations }] : [];
   });
 }

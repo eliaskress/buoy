@@ -15,3 +15,40 @@ test("a newer withdrawal suppresses its alias; old snapshots report freshness",(
   const result=dependencyReview({lockfileVersion:3,packages:{"":{dependencies:{"node-forge":"*"}}}},{},feed,Date.parse("2026-12-04"));
   assert.equal(result.cacheOlderThanSevenDays,true);assert.deepEqual(result.evidence,[]);
 });
+test("CycloneDX resolves Go and PyPI versions and reports unresolved provenance", () => {
+  const rows = dependencyReview({ bomFormat: "CycloneDX", components: [
+    { purl: "pkg:golang/golang.org/x/crypto@v0.30.0", "bom-ref": "affected-go" },
+    { purl: "pkg:golang/golang.org/x/crypto@v0.31.0", "bom-ref": "fixed-go" },
+    { purl: "pkg:pypi/Cryptography@46.0.6", "bom-ref": "affected-py" },
+    { purl: "pkg:pypi/cryptography@46.0.7", "bom-ref": "fixed-py" },
+    { purl: "pkg:pypi/cryptography@46.0.7rc1", "bom-ref": "prerelease" },
+    { purl: "pkg:pypi/cryptography@46.0.6?repository_url=https://example.invalid", "bom-ref": "fork" },
+    { purl: "pkg:pypi/cryptography@46.0.7", version: "46.0.6", "bom-ref": "conflict" },
+  ] }).evidence;
+  assert.deepEqual(Object.fromEntries(rows.map(row => [row.path, row.status])), {
+    "affected-go": "affected version", "fixed-go": "outside reviewed range",
+    "affected-py": "affected version", "fixed-py": "outside reviewed range",
+    prerelease: "needs verification", fork: "needs verification", conflict: "needs verification",
+  });
+});
+
+test("Maven and Swift exact versions work with a supplied snapshot", () => {
+  const feed = {
+    retrieved: "2026-12-07",
+    advisories: [{
+      id: "fixture-mobile",
+      modified: "2026-12-07",
+      affected: [
+        { package: { ecosystem: "Maven", name: "org.example:crypto" }, versions: ["1.2"] },
+        { package: { ecosystem: "Swift", name: "github.com/example/swift-crypto" }, versions: ["1.0.0"] },
+      ],
+    }],
+  };
+  const result = dependencyReview({ bomFormat: "CycloneDX", components: [
+    { purl: "pkg:maven/org.example/crypto@1.2" },
+    { purl: "pkg:swift/github.com/example/swift-crypto@1.0.0" },
+  ] }, {}, feed);
+  assert.deepEqual(result.evidence.map(row => [row.ecosystem, row.status]), [
+    ["Maven", "affected version"], ["Swift", "affected version"],
+  ]);
+});

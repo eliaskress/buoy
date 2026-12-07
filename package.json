@@ -1,6 +1,6 @@
 {
   "name": "bjbuoy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local cryptographic dependency discovery by Blue Jetty",
   "type": "module",
   "license": "Apache-2.0",
@@ -27,12 +27,16 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.16",
+    "@repomix/tree-sitter-wasms": "0.1.17",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "ignore": "7.0.8",
     "postgres": "3.4.9",
+    "pyodide": "314.0.8",
     "semver": "7.7.4",
-    "typescript": "6.0.3"
+    "tree-sitter-wasms": "0.1.13",
+    "typescript": "6.0.3",
+    "web-tree-sitter": "0.20.8"
   },
   "bundleDependencies": [
     "@electric-sql/pglite",
@@ -40,8 +44,12 @@
     "ajv-formats",
     "ignore",
     "semver",
+    "tree-sitter-wasms",
     "typescript",
-    "postgres"
+    "@repomix/tree-sitter-wasms",
+    "pyodide",
+    "postgres",
+    "web-tree-sitter"
   ],
   "repository": {
     "type": "git",

@@ -18,15 +18,50 @@ const packages = {
   "crypto/aes": { NewCipher: "aes" },
   "crypto/rsa": {
     GenerateKey: "rsa",
+    SignPKCS1v15: "rsa",
+    VerifyPKCS1v15: "rsa",
     SignPSS: "rsa-pss",
     VerifyPSS: "rsa-pss",
+    EncryptOAEP: "rsa-oaep",
+    DecryptOAEP: "rsa-oaep",
   },
+  "crypto/ecdsa": {
+    GenerateKey: "ecdsa",
+    Sign: "ecdsa",
+    Verify: "ecdsa",
+    SignASN1: "ecdsa",
+    VerifyASN1: "ecdsa",
+  },
+  "crypto/ecdh": { P256: "ecdh", P384: "ecdh", P521: "ecdh", X25519: "x25519" },
+  "crypto/hmac": { New: "hmac", Equal: null },
+  "crypto/rand": { Read: null },
+  "crypto/subtle": { ConstantTimeCompare: null },
+  "crypto/cipher": { NewGCM: null, NewGCMWithRandomNonce: null },
   "crypto/ed25519": {
     GenerateKey: "ed25519",
     Sign: "ed25519",
     Verify: "ed25519",
   },
 };
+
+const purposeByPackage = {
+  "crypto/ecdh": () => "key agreement configuration",
+  "crypto/hmac": method => method === "New" ? "authentication" : "timing-safe comparison",
+  "crypto/rand": () => "random byte generation",
+  "crypto/subtle": () => "timing-safe comparison",
+};
+
+function purposeFor(library, method, algorithm) {
+  if (Object.hasOwn(purposeByPackage, library)) return purposeByPackage[library](method);
+  if (/sha|md5/.test(algorithm ?? "")) return "digest";
+  if (method === "GenerateKey") return "key generation";
+  if (method.startsWith("Sign")) return "signature";
+  if (method.startsWith("Verify")) return "verification";
+  if (method.startsWith("Encrypt")) return "encryption";
+  if (method.startsWith("Decrypt")) return "decryption";
+  return "cipher construction";
+}
+
 export function analyzeGo(file, source) {
   const tokens = [];
   let line = 1;
@@ -68,30 +103,21 @@ export function analyzeGo(file, source) {
     const library = bindings.get(at(i));
     const method = at(i + 2);
     if (
-      !library ||
+      !library || at(i - 1) === "." ||
       at(i + 1) !== "." ||
       at(i + 3) !== "(" ||
       !Object.hasOwn(packages[library], method)
     )
       continue;
     const algorithm = packages[library][method];
-    const purpose = /sha|md5/.test(algorithm)
-      ? "digest"
-      : method === "GenerateKey"
-        ? "key generation"
-        : method.startsWith("Sign")
-          ? "signature"
-          : method.startsWith("Verify")
-            ? "verification"
-            : "cipher construction";
     findings.push({
       file,
       line: tokens[i].line,
       library,
       method,
-      purpose,
+      purpose: purposeFor(library, method, algorithm),
       algorithm,
-      evidence: "explicit static usage",
+      evidence: algorithm ? "explicit static usage" : "explicit API call",
     });
   }
   return findings;

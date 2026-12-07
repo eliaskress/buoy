@@ -18,7 +18,7 @@ Set BUOY_STRIPE_TEST_KEY, BUOY_STRIPE_WEBHOOK_SECRET and BUOY_STRIPE_PRICE for a
 
 ## Rule and adapter development
 
-Register a source classification in src/inventory.mjs. Emit file, line, library, method, purpose, normalized algorithm or null, and evidence. Parse source as data. Never copy a private key, literal of unknown meaning, arbitrary source line or environment value into a finding. Include positive, misleading-text, shadowing, dynamic-input and exclusion fixtures. Add purpose-specific review rules to src/policies.json with a stable identifier, revision, scope, recommended review and primary references. Changing policy can be tested against an existing normalized report using assess().
+Register a source adapter in src/source-adapter.mjs. Emit file, line, library, method, purpose, normalized algorithm or null, and evidence. Parse source as data. Never copy a private key, literal of unknown meaning, arbitrary source line or environment value into a finding. Include positive, misleading-text, shadowing, dynamic-input and exclusion fixtures. Add purpose-specific review rules to src/policies.json with a stable identifier, revision, scope, recommended review and primary references. Changing policy can be tested against an existing normalized report using assess().
 
 ## Export validation
 
@@ -34,7 +34,7 @@ Build with `docker build -t buoy-local .`. Create a data volume using `docker vo
 
 ## Portable dashboard
 
-Run `node scripts/portable-dashboard.mjs /path/to/repository Buoy.html` to build one self-contained browser application with the selected inventory and the JavaScript/TypeScript parser embedded. The report contains repository paths. The operator controls who receives it. Selected source files are analyzed on the device. For full-directory JS/TS, Python, Go, manifest and configuration coverage, use the CLI.
+Run `node scripts/portable-dashboard.mjs /path/to/repository Buoy.html` to build one self-contained browser application with the selected inventory and the JavaScript, TypeScript, Go, Java, Kotlin and Swift source adapters embedded. The report contains repository paths. The operator controls who receives it. Selected source files are analyzed on the device. For full-directory scans, use the CLI and import the resulting JSON with Open scan. Direct Python scans are available on the HTTP(S) dashboard, which serves the worker and runtime assets from the same origin. Use browser policies that permit same-origin module workers and WebAssembly on the scanner page.
 
 A write credential can be stored locally with `buoy auth login` using BUOY_WRITE_KEY or a key supplied through standard input. The saved key is bound to BUOY_API_URL. `buoy auth logout` clears the local session. Explicit `buoy scan . --upload-findings` requires BUOY_REPOSITORY and BUOY_REVISION. Sync accepts only complete inventories.
 

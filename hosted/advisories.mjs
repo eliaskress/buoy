@@ -2,6 +2,9 @@ import { advisoryTransition } from "../src/signal.mjs";
 import { randomUUID } from "node:crypto";
 import { catalog, catalogVersion, matchAdvisories } from "../src/advisories.mjs";
 
+const site = f => f.file + ":" + f.line + " · " + f.method +
+  (f.dependency ? " · " + f.dependency.name + "@" + f.dependency.version : "");
+
 export async function reviewBaselines(db, entries = catalog) {
   const version = catalogVersion(entries);
   return db.transaction(async tx => {
@@ -17,7 +20,7 @@ export async function reviewBaselines(db, entries = catalog) {
       for (const advisory of matches) {
         const key = advisory.id + "/" + advisory.revision;
         if (row.matches.includes(key)) continue;
-        const details = advisory.locations.slice(0, 10).map(f => f.file + ":" + f.line + " · " + f.method);
+        const details = advisory.locations.slice(0, 10).map(site);
         const body = [row.repo + " · " + row.revision, advisory.title, advisory.priority,
           advisory.confidence, ...details, advisory.action, advisory.source].join("\n");
         await tx.query(
@@ -56,7 +59,7 @@ export async function reviewSignal(db, entries = catalog) {
           [row.id,entry.id,fingerprint,active,row.baseline,JSON.stringify(details)]);
         if(row.signal_catalog===null && row.matches.includes(entry.id+"/"+entry.revision)) continue;
         const sites=[...details.locations,...details.priorLocations].slice(0,10);
-        const body=[row.repo+" · "+row.revision,entry.title+" · "+details.kind,entry.priority,entry.confidence,...sites.map(f=>f.file+":"+f.line+" · "+f.method),entry.action,entry.source].join("\n");
+        const body=[row.repo+" · "+row.revision,entry.title+" · "+details.kind,entry.priority,entry.confidence,...sites.map(site),entry.action,entry.source].join("\n");
         await tx.query("INSERT INTO monitor_mail(id,monitor,event,body) VALUES($1,$2,$3,$4)",[randomUUID(),row.id,"advisory/signal/"+event.id,body]);
       }
       // Keep the legacy cursor current so disabling Signal cannot replay its alerts.
